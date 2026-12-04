@@ -1,10 +1,10 @@
 from flask import Flask, request, jsonify, make_response
 from datetime import datetime, timedelta
-import csv, gzip, io, os, random, threading, time, requests
+import csv, gzip, io, os, random, time, requests
 
 app = Flask(__name__)
 
-LOT_SIZES = {"NIFTY": 75, "BANKNIFTY": 30, "SENSEX": 20}
+LOT_SIZES = {"NIFTY": 65, "BANKNIFTY": 30, "SENSEX": 20}
 STRIKE_STEPS = {"NIFTY": 50, "BANKNIFTY": 100, "SENSEX": 100}
 YAHOO_SYMS = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "SENSEX": "^BSESN"}
 UPSTOX_IDX_KEYS = {
@@ -21,12 +21,15 @@ INST_URLS = {
 cfg = {
     "mode": "PAPER",
     "index": "NIFTY",
+    "timeframe_min": 1,
     "lots": 1,
-    "lot_size": 75,
+    "lot_size": LOT_SIZES["NIFTY"],
     "prev_close": 25648.45,
     "ref_line": 25596.3,
     "target_profit": 500.0,
     "max_loss": -2000.0,
+    "schedule_start": "09:15",
+    "schedule_stop": "15:25",
     "upstox_access_token": "",
     "ce_instrument_key": "",
     "pe_instrument_key": "",
@@ -45,8 +48,14 @@ st = {
     "unrealized_pnl": 0.0,
     "total_pnl": 0.0,
     "data_source": "READY",
+    "token_status": "UNVERIFIED",
+    "token_user": "",
     "ce_symbol": "",
     "pe_symbol": "",
+    "last_tick_ts": 0.0,
+    "ce_sim_p": 135.0,
+    "pe_sim_p": 135.0,
+    "pending_side": None,
     "logs": [],
 }
 
@@ -59,7 +68,7 @@ def ist_now():
 
 def add_log(m):
     st["logs"].insert(0, f"[{ist_now().strftime('%H:%M:%S')}] {m}")
-    st["logs"] = st["logs"][:80]
+    st["logs"] = st["logs"][:100]
 
 
 def norm_idx(idx):
@@ -67,10 +76,45 @@ def norm_idx(idx):
     return u if u in LOT_SIZES else "NIFTY"
 
 
+def get_lot_size(idx):
+    u = norm_idx(idx)
+    return int(LOT_SIZES[u])
+
+
 def get_strike(pc, idx):
     idx = norm_idx(idx)
     step = STRIKE_STEPS[idx]
     return int(round(float(pc) / step) * step)
+
+
+def validate_upstox_token(token):
+    tok = (token or "").strip()
+    if not tok:
+        st["token_status"] = "EMPTY"
+        st["token_user"] = ""
+        return {"valid": False, "status": "EMPTY", "message": "Token empty"}
+    try:
+        r = requests.get(
+            "https://api.upstox.com/v2/user/profile",
+            headers={"Authorization": f"Bearer {tok}", "Accept": "application/json"},
+            timeout=6,
+        )
+        if r.status_code == 200:
+            data = (r.json() or {}).get("data") or {}
+            uname = data.get("user_name") or data.get("user_id") or "Verified"
+            st["token_status"] = "VALID"
+            st["token_user"] = str(uname)
+            add_log(f"Upstox Token Verified: {uname}")
+            return {"valid": True, "status": "VALID", "user": uname}
+        st["token_status"] = "INVALID"
+        st["token_user"] = ""
+        add_log(f"Upstox Token Invalid (HTTP {r.status_code})")
+        return {"valid": False, "status": "INVALID", "message": f"HTTP {r.status_code}"}
+    except Exception as e:
+        st["token_status"] = "INVALID"
+        st["token_user"] = ""
+        add_log(f"Token check failed: {e}")
+        return {"valid": False, "status": "INVALID", "message": str(e)}
 
 
 def _load_instruments(idx):
@@ -87,7 +131,7 @@ def _load_instruments(idx):
     return rows
 
 
-def resolve_option_keys(idx, strike, token=""):
+def resolve_option_keys(idx, strike):
     idx = norm_idx(idx)
     strike_num = float(strike)
     today_d = ist_now().date()
@@ -127,7 +171,7 @@ def resolve_option_keys(idx, strike, token=""):
         candidates.append((exp_dt, inst_type, r))
 
     if not candidates:
-        return {"ok": False, "error": f"No active CE/PE found for {idx} {int(strike_num)}"}
+        return {"ok": False, "error": f"No active CE/PE found for {idx} {int(strike_num)}", "lot_size": get_lot_size(idx)}
 
     nearest_exp = min(x[0] for x in candidates)
     ce_row = next((x[2] for x in candidates if x[0] == nearest_exp and x[1] == "CE"), None)
@@ -137,6 +181,17 @@ def resolve_option_keys(idx, strike, token=""):
     pe_key = (pe_row.get("instrument_key") or "").strip() if pe_row else ""
     ce_sym = (ce_row.get("tradingsymbol") or "").strip() if ce_row else ""
     pe_sym = (pe_row.get("tradingsymbol") or "").strip() if pe_row else ""
+
+    pulled_lot = get_lot_size(idx)
+    for src_row in (ce_row, pe_row):
+        if src_row:
+            raw_lot = (src_row.get("lot_size") or "").strip()
+            if raw_lot.isdigit() and int(raw_lot) > 0:
+                pulled_lot = int(raw_lot)
+                break
+
+    LOT_SIZES[idx] = pulled_lot
+    cfg["lot_size"] = pulled_lot
 
     if ce_key:
         cfg["ce_instrument_key"] = ce_key
@@ -148,6 +203,7 @@ def resolve_option_keys(idx, strike, token=""):
     return {
         "ok": bool(ce_key and pe_key),
         "expiry": nearest_exp.strftime("%Y-%m-%d"),
+        "lot_size": pulled_lot,
         "ce_instrument_key": ce_key,
         "pe_instrument_key": pe_key,
         "ce_symbol": ce_sym,
@@ -217,9 +273,82 @@ def get_yahoo_candles(idx, interval="1m", rng="5d"):
     return out
 
 
+def step_engine_if_due():
+    if not st["running"] or st["stopped_for_day"] or cfg["mode"] != "PAPER":
+        return
+    now_t = time.time()
+    if now_t - float(st.get("last_tick_ts") or 0.0) < 2.0:
+        return
+    st["last_tick_ts"] = now_t
+
+    try:
+        ref = float(cfg["ref_line"])
+        cur_spot = float(st.get("index_ltp") or ref)
+        if abs(cur_spot - ref) < 0.5:
+            mv = random.choice([-6.5, 6.5])
+        else:
+            mv = random.uniform(-8.5, 8.5)
+        new_spot = round(cur_spot + mv, 2)
+        st["index_ltp"] = new_spot
+
+        ce_p = max(5.0, round(float(st.get("ce_sim_p") or 135.0) + mv * 0.5, 2))
+        pe_p = max(5.0, round(float(st.get("pe_sim_p") or 135.0) - mv * 0.5, 2))
+        st["ce_sim_p"] = ce_p
+        st["pe_sim_p"] = pe_p
+
+        idx_now = norm_idx(cfg["index"])
+        lot_sz = get_lot_size(idx_now)
+        cfg["lot_size"] = lot_sz
+        qty = max(1, int(cfg["lots"])) * lot_sz
+        if st["position"] == "CE":
+            st["current_option_ltp"] = ce_p
+            st["unrealized_pnl"] = round((ce_p - st["entry_price"]) * qty, 2)
+        elif st["position"] == "PE":
+            st["current_option_ltp"] = pe_p
+            st["unrealized_pnl"] = round((pe_p - st["entry_price"]) * qty, 2)
+        else:
+            st["unrealized_pnl"] = 0.0
+
+        st["total_pnl"] = round(st["realized_pnl"] + st["unrealized_pnl"], 2)
+
+        tgt = float(cfg["target_profit"])
+        ml = float(cfg["max_loss"])
+        if (tgt > 0 and st["total_pnl"] >= tgt) or (ml < 0 and st["total_pnl"] <= ml):
+            if st["position"]:
+                st["realized_pnl"] = round(st["realized_pnl"] + st["unrealized_pnl"], 2)
+                st["unrealized_pnl"] = 0.0
+                st["position"] = None
+            st["pending_side"] = None
+            st["running"] = False
+            st["stopped_for_day"] = True
+            st["stop_reason"] = f"Day Closed: Rs.{st['total_pnl']:.2f}"
+            add_log(f"{st['stop_reason']} - Trading locked for today")
+            return
+
+        if st["pending_side"]:
+            side = st["pending_side"]
+            st["pending_side"] = None
+            opt_p = ce_p if side == "CE" else pe_p
+            if st["position"] and st["position"] != side:
+                st["realized_pnl"] = round(st["realized_pnl"] + st["unrealized_pnl"], 2)
+                st["unrealized_pnl"] = 0.0
+                add_log(f"EXIT {st['position']} @ {st['current_option_ltp']:.2f} -> Flip {side}")
+            st["position"] = side
+            st["entry_price"] = opt_p
+            st["current_option_ltp"] = opt_p
+            add_log(f"OPEN BUY {side} {st['fixed_strike']} @ {opt_p:.2f} (Qty {qty}, Spot {new_spot:.2f} vs Ref {ref:.2f})")
+
+        if new_spot > ref and st["position"] != "CE":
+            st["pending_side"] = "CE"
+        elif new_spot < ref and st["position"] != "PE":
+            st["pending_side"] = "PE"
+    except Exception as e:
+        add_log(f"Engine tick error: {e}")
+
+
 def sync_ref(idx):
     idx = norm_idx(idx)
-    cfg["lot_size"] = LOT_SIZES[idx]
+    cfg["lot_size"] = get_lot_size(idx)
     pc = None
     ref_v = None
     src = st.get("data_source") or "READY"
@@ -273,17 +402,18 @@ def sync_ref(idx):
 
     key_info = {}
     try:
-        key_info = resolve_option_keys(idx, st["fixed_strike"], cfg.get("upstox_access_token", ""))
+        key_info = resolve_option_keys(idx, st["fixed_strike"])
         if key_info.get("ok"):
-            add_log(f"{idx} {st['fixed_strike']} Keys ({key_info.get('expiry')}): CE={cfg['ce_instrument_key']} | PE={cfg['pe_instrument_key']}")
+            add_log(f"{idx} Lot={cfg['lot_size']} | {st['fixed_strike']} Keys ({key_info.get('expiry')}): CE={cfg['ce_instrument_key']} | PE={cfg['pe_instrument_key']}")
     except Exception as e:
         add_log(f"Key auto-pull note: {e}")
 
-    add_log(f"{idx} Sync [{src}] -> PrevClose={cfg['prev_close']} | 1mRef={cfg['ref_line']} | Strike={st['fixed_strike']}")
+    add_log(f"{idx} Sync [{src}] -> Lot={cfg['lot_size']} | PrevClose={cfg['prev_close']} | 1mRef={cfg['ref_line']} | Strike={st['fixed_strike']}")
     return {
         "prev_close": cfg["prev_close"],
         "ref_line": cfg["ref_line"],
         "strike": st["fixed_strike"],
+        "lot_size": cfg["lot_size"],
         "source": st["data_source"],
         "ce_instrument_key": cfg["ce_instrument_key"],
         "pe_instrument_key": cfg["pe_instrument_key"],
@@ -291,81 +421,43 @@ def sync_ref(idx):
     }
 
 
-def loop_worker():
-    ce_p = pe_p = 135.0
-    pending_side = None
-    t = 0
-    while True:
-        time.sleep(1)
-        try:
-            if not st["running"] or st["stopped_for_day"] or cfg["mode"] != "PAPER":
-                continue
-            mv = random.uniform(-8, 8)
-            st["index_ltp"] = round(float(st.get("index_ltp") or cfg["ref_line"]) + mv, 2)
-            ce_p = max(5.0, round(ce_p + mv * 0.5, 2))
-            pe_p = max(5.0, round(pe_p - mv * 0.5, 2))
-            qty = max(1, int(cfg["lots"])) * LOT_SIZES[norm_idx(cfg["index"])]
-            if st["position"] == "CE":
-                st["current_option_ltp"] = ce_p
-                st["unrealized_pnl"] = round((ce_p - st["entry_price"]) * qty, 2)
-            elif st["position"] == "PE":
-                st["current_option_ltp"] = pe_p
-                st["unrealized_pnl"] = round((pe_p - st["entry_price"]) * qty, 2)
-            st["total_pnl"] = round(st["realized_pnl"] + st["unrealized_pnl"], 2)
-
-            tgt = float(cfg["target_profit"])
-            ml = float(cfg["max_loss"])
-            if (tgt > 0 and st["total_pnl"] >= tgt) or (ml < 0 and st["total_pnl"] <= ml):
-                if st["position"]:
-                    st["realized_pnl"] = round(st["realized_pnl"] + st["unrealized_pnl"], 2)
-                    st["unrealized_pnl"] = 0.0
-                    st["position"] = None
-                pending_side = None
-                st["running"] = False
-                st["stopped_for_day"] = True
-                st["stop_reason"] = f"Day Closed: Rs.{st['total_pnl']:.2f}"
-                add_log(f"{st['stop_reason']} - No more trades today")
-                continue
-
-            t += 1
-            if t % 3 == 0:
-                if pending_side:
-                    side = pending_side
-                    pending_side = None
-                    opt_p = ce_p if side == "CE" else pe_p
-                    if st["position"] and st["position"] != side:
-                        st["realized_pnl"] = round(st["realized_pnl"] + st["unrealized_pnl"], 2)
-                        st["unrealized_pnl"] = 0.0
-                        add_log(f"EXIT {st['position']} @ {st['current_option_ltp']} -> Flip {side}")
-                    st["position"], st["entry_price"], st["current_option_ltp"] = side, opt_p, opt_p
-                    add_log(f"OPEN BUY {side} {st['fixed_strike']} @ {opt_p}")
-                ref = float(cfg["ref_line"])
-                if st["index_ltp"] > ref and st["position"] != "CE":
-                    pending_side = "CE"
-                elif st["index_ltp"] < ref and st["position"] != "PE":
-                    pending_side = "PE"
-        except Exception as e:
-            add_log(f"Loop err: {e}")
-
-
-add_log("Server ready - tap START or PULL PREV CLOSE & 1M REF")
-threading.Thread(target=loop_worker, daemon=True).start()
-threading.Thread(target=sync_ref, args=(cfg["index"],), daemon=True).start()
+add_log(f"Algo terminal initialized - NIFTY Lot={LOT_SIZES['NIFTY']} | BANKNIFTY Lot={LOT_SIZES['BANKNIFTY']} | SENSEX Lot={LOT_SIZES['SENSEX']}")
 
 
 @app.route("/api/status")
 def api_status():
-    return jsonify({"config": cfg, "state": st})
+    step_engine_if_due()
+    cfg["lot_size"] = get_lot_size(cfg["index"])
+    return jsonify({"config": cfg, "state": st, "lot_sizes": LOT_SIZES})
+
+
+@app.route("/api/verify-token", methods=["POST"])
+def api_verify_token():
+    b = request.get_json(force=True) or {}
+    tok = str(b.get("upstox_access_token") or cfg.get("upstox_access_token") or "").strip()
+    cfg["upstox_access_token"] = tok
+    res = validate_upstox_token(tok)
+    if res.get("valid"):
+        try:
+            info = resolve_option_keys(cfg["index"], st["fixed_strike"])
+            res["ce_instrument_key"] = cfg["ce_instrument_key"]
+            res["pe_instrument_key"] = cfg["pe_instrument_key"]
+            res["lot_size"] = cfg["lot_size"]
+            res["expiry"] = info.get("expiry", "")
+        except Exception:
+            pass
+    return jsonify(res)
 
 
 @app.route("/api/sync-market", methods=["POST"])
 def api_sync():
     b = request.get_json(force=True) or {}
-    if b.get("upstox_access_token"):
+    if "upstox_access_token" in b and b.get("upstox_access_token"):
         cfg["upstox_access_token"] = str(b.get("upstox_access_token")).strip()
     if b.get("prev_close"):
         cfg["prev_close"] = float(b.get("prev_close"))
     cfg["index"] = norm_idx(b.get("index") or cfg["index"])
+    cfg["lot_size"] = get_lot_size(cfg["index"])
     st["fixed_strike"] = get_strike(cfg["prev_close"], cfg["index"])
     res = sync_ref(cfg["index"])
     return jsonify(res)
@@ -378,62 +470,79 @@ def api_resolve_keys():
     pc = float(b.get("prev_close") or cfg["prev_close"])
     strike = get_strike(pc, idx)
     st["fixed_strike"] = strike
-    tok = str(b.get("upstox_access_token") or cfg.get("upstox_access_token") or "").strip()
-    if tok:
-        cfg["upstox_access_token"] = tok
+    if "upstox_access_token" in b and b.get("upstox_access_token"):
+        cfg["upstox_access_token"] = str(b.get("upstox_access_token")).strip()
     try:
-        info = resolve_option_keys(idx, strike, tok)
+        info = resolve_option_keys(idx, strike)
         if info.get("ok"):
-            add_log(f"Auto Keys ({idx} {strike} CE/PE): {cfg['ce_instrument_key']} | {cfg['pe_instrument_key']}")
+            add_log(f"Auto Keys ({idx} Lot={info.get('lot_size')} {strike} CE/PE): {cfg['ce_instrument_key']} | {cfg['pe_instrument_key']}")
         return jsonify(info)
     except Exception as e:
         add_log(f"Key lookup error: {e}")
-        return jsonify({"ok": False, "error": str(e), "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"]})
+        return jsonify({"ok": False, "error": str(e), "lot_size": get_lot_size(idx), "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"]})
 
 
 @app.route("/api/config", methods=["POST"])
 def api_cfg():
     b = request.get_json(force=True) or {}
     old_idx = norm_idx(cfg["index"])
-    for k in ["mode", "index", "lots", "prev_close", "ref_line", "target_profit", "max_loss", "upstox_access_token", "ce_instrument_key", "pe_instrument_key"]:
+    for k in ["mode", "index", "timeframe_min", "lots", "prev_close", "ref_line", "target_profit", "max_loss", "schedule_start", "schedule_stop", "upstox_access_token", "ce_instrument_key", "pe_instrument_key"]:
         if k in b:
             cfg[k] = b[k]
     cfg["index"] = norm_idx(cfg["index"])
-    cfg["lot_size"] = LOT_SIZES[cfg["index"]]
+    cfg["lot_size"] = get_lot_size(cfg["index"])
     st["fixed_strike"] = get_strike(float(cfg["prev_close"]), cfg["index"])
+    if cfg.get("upstox_access_token"):
+        validate_upstox_token(cfg["upstox_access_token"])
     if cfg["index"] != old_idx:
-        threading.Thread(target=sync_ref, args=(cfg["index"],), daemon=True).start()
-    elif (not cfg.get("ce_instrument_key") or not cfg.get("pe_instrument_key")):
-        threading.Thread(target=resolve_option_keys, args=(cfg["index"], st["fixed_strike"], cfg.get("upstox_access_token", "")), daemon=True).start()
-    add_log(f"Saved {cfg['mode']} {cfg['index']} Strike {st['fixed_strike']} Ref {cfg['ref_line']} Tgt {cfg['target_profit']} SL {cfg['max_loss']}")
-    return jsonify({"status": "ok", "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"], "strike": st["fixed_strike"]})
+        sync_ref(cfg["index"])
+    else:
+        try:
+            resolve_option_keys(cfg["index"], st["fixed_strike"])
+        except Exception:
+            pass
+    add_log(f"Saved {cfg['mode']} {cfg['index']} Lots={cfg['lots']}x{cfg['lot_size']} Strike {st['fixed_strike']} Ref {cfg['ref_line']} Tgt {cfg['target_profit']} SL {cfg['max_loss']}")
+    return jsonify({
+        "status": "ok",
+        "lot_size": cfg["lot_size"],
+        "ce_instrument_key": cfg["ce_instrument_key"],
+        "pe_instrument_key": cfg["pe_instrument_key"],
+        "strike": st["fixed_strike"],
+        "token_status": st["token_status"],
+    })
 
 
 @app.route("/api/control/<cmd>", methods=["POST"])
 def api_ctrl(cmd):
     if cmd == "start":
+        cfg["lot_size"] = get_lot_size(cfg["index"])
         st["stopped_for_day"] = False
         st["stop_reason"] = ""
+        st["pending_side"] = None
         st["running"] = True
+        st["last_tick_ts"] = 0.0
         if not st.get("index_ltp"):
             st["index_ltp"] = float(cfg["ref_line"])
         if not st.get("fixed_strike"):
             st["fixed_strike"] = get_strike(cfg["prev_close"], cfg["index"])
-        add_log(f"Started in {cfg['mode']} mode ({cfg['index']} Strike {st['fixed_strike']} Ref={cfg['ref_line']})")
+        add_log(f"Started in {cfg['mode']} mode ({cfg['index']} Lot={cfg['lot_size']} Strike {st['fixed_strike']} Ref={cfg['ref_line']})")
+        step_engine_if_due()
     elif cmd == "stop":
         if st["position"]:
             st["realized_pnl"] = round(st["realized_pnl"] + st["unrealized_pnl"], 2)
             st["unrealized_pnl"] = 0.0
             st["position"] = None
+        st["pending_side"] = None
         st["running"] = False
-        add_log("Stopped")
+        add_log("Stopped & exited active position")
     elif cmd == "reset":
         st["position"] = None
+        st["pending_side"] = None
         st["realized_pnl"] = st["unrealized_pnl"] = st["total_pnl"] = 0.0
         st["stopped_for_day"] = False
         st["stop_reason"] = ""
-        add_log("Reset")
-    return jsonify({"status": "ok", "running": st["running"], "state": st})
+        add_log("Session reset for new day")
+    return jsonify({"status": "ok", "running": st["running"], "state": st, "config": cfg})
 
 
 @app.route("/api/backtest", methods=["POST"])
@@ -441,16 +550,19 @@ def api_bt():
     b = request.get_json(force=True) or {}
     idx = norm_idx(b.get("index") or cfg["index"])
     lots = max(1, int(b.get("lots") or cfg["lots"]))
-    qty = lots * LOT_SIZES[idx]
+    lot_sz = get_lot_size(idx)
+    qty = lots * lot_sz
     days = max(1, min(int(b.get("days") or 5), 60))
     tgt = float(b.get("target_profit") if b.get("target_profit") is not None else cfg["target_profit"])
     ml = float(b.get("max_loss") if b.get("max_loss") is not None else cfg["max_loss"])
     use_1st = bool(b.get("use_day_first_candle_ref", True))
     strike_val = get_strike(float(b.get("prev_close") or cfg["prev_close"]), idx)
 
-    if (not cfg.get("ce_instrument_key") or not cfg.get("pe_instrument_key")):
+    if not cfg.get("ce_instrument_key") or not cfg.get("pe_instrument_key"):
         try:
-            resolve_option_keys(idx, strike_val, cfg.get("upstox_access_token", ""))
+            resolve_option_keys(idx, strike_val)
+            lot_sz = get_lot_size(idx)
+            qty = lots * lot_sz
         except Exception:
             pass
 
@@ -644,6 +756,8 @@ def api_bt():
 
     return jsonify({
         "index": idx,
+        "lot_size": lot_sz,
+        "qty": qty,
         "data_source": src,
         "overall_pnl": overall,
         "win_days": w_days,
