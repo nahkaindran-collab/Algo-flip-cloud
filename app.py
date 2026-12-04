@@ -1,6 +1,7 @@
-from flask import Flask, request, jsonify, render_template
+from flask import Flask, request, jsonify, make_response
 from pydantic import BaseModel
 from datetime import datetime
+import os
 import random
 import threading
 import time
@@ -407,5 +408,9 @@ def api_backtest():
 
 @app.route("/")
 def home():
-    return render_template("index.html")
-    
+    tpl_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates", "index.html")
+    if os.path.exists(tpl_path):
+        with open(tpl_path, "r", encoding="utf-8") as f:
+            return make_response(f.read(), 200)
+    return make_response("<h3>Flip Algo Running</h3><p>Place index.html inside templates/index.html</p>", 200)
+                
