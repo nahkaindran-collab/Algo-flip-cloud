@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -26,6 +25,7 @@
   .badge.live { background: var(--red-bg); border-color: #ef4444; color: #fca5a5; }
   .badge.paper { background: rgba(37,99,235,0.18); border-color: #3b82f6; color: #93c5fd; }
   .badge.running { background: var(--green-bg); border-color: #22c55e; color: #86efac; }
+  .badge.closed { background: rgba(148,163,184,0.14); border-color: #475569; color: #cbd5e1; }
   .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
   @media (min-width: 720px) { .metrics { grid-template-columns: repeat(4, 1fr); } }
   .metric { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 13px; }
@@ -82,10 +82,11 @@
   <div class="header">
     <div>
       <h1>FlipCore Algo Terminal</h1>
-      <p>1m Reference Flip &bull; NIFTY (65) / BANKNIFTY (30) / SENSEX (20) &bull; Auto Keys &amp; Daily Risk Lock</p>
+      <p>Arm 09:00 &bull; Open 09:15 IST &bull; Step-Up Trailing SL (5 / 10 / 15 / 20 pts) &bull; Real Historical Backtest</p>
     </div>
     <div class="badges">
       <span id="b_mode" class="badge paper">PAPER</span>
+      <span id="b_mkt" class="badge closed">MARKET CLOSED</span>
       <span id="b_run" class="badge">STOPPED</span>
       <span id="b_src" class="badge">READY</span>
     </div>
@@ -95,17 +96,17 @@
     <div class="metric">
       <div class="k">Day P&amp;L</div>
       <div id="m_pnl" class="v pos">Rs.0.00</div>
-      <div id="m_pnl_sub" class="d">Target Rs.500 | SL Rs.-2000</div>
+      <div id="m_pnl_sub" class="d">Tgt Rs.0 | SL Rs.0 | Trail 5.0pt</div>
     </div>
     <div class="metric">
       <div class="k">Active Position</div>
       <div id="m_pos" class="v">NONE</div>
-      <div id="m_ent" class="d">Waiting for next candle OPEN</div>
+      <div id="m_ent" class="d">09:15 Open &rarr; 1m Flip</div>
     </div>
     <div class="metric">
       <div class="k">Index Spot</div>
-      <div id="m_spot" class="v">25596.30</div>
-      <div id="m_ref" class="d">1m Ref: 25596.30</div>
+      <div id="m_spot" class="v">25598.00</div>
+      <div id="m_ref" class="d">09:15 Ref: 25598.00</div>
     </div>
     <div class="metric">
       <div class="k">ATM Strike</div>
@@ -116,7 +117,7 @@
 
   <div class="panel">
     <div class="panel-head">
-      <h2>Execution Controls</h2>
+      <h2>Execution Controls (Market Hours Only; Backtest Anytime)</h2>
       <div class="badges">
         <button class="btn-ghost" onclick="syncNow()">SYNC MARKET</button>
         <button class="btn-ghost" onclick="pullKeys()">AUTO CE/PE KEYS</button>
@@ -132,7 +133,7 @@
 
   <div class="panel">
     <div class="panel-head">
-      <h2>Strategy &amp; Risk Parameters</h2>
+      <h2>Strategy &amp; Risk Parameters (Set Target=0 &amp; SL=0 for Pure Trail SL)</h2>
       <span id="qty_pill" class="badge paper">Lot Size: 65 &bull; Qty: 65</span>
     </div>
     <div class="grid-4">
@@ -148,9 +149,22 @@
       <div><label>Lots</label><input id="lots" type="number" min="1" value="1" oninput="updateLotQtyUI()"></div>
       <div><label>Lot Size (Auto)</label><input id="lot_size_view" type="text" value="65" readonly></div>
       <div><label>Prev Day Close</label><input id="prev_close" type="number" step="0.05" value="25648.45" onchange="pullKeys()"></div>
-      <div><label>Reference Line (1m)</label><input id="ref_line" type="number" step="0.05" value="25596.3"></div>
-      <div><label>Overall Target (Rs.)</label><input id="target_profit" type="number" step="50" value="500" onchange="syncBtTgt()"></div>
-      <div><label>Overall Max Loss (Rs.)</label><input id="max_loss" type="number" step="50" value="-2000"></div>
+      <div><label>Reference Line (09:15 1m Close)</label><input id="ref_line" type="number" step="0.05" value="25598.0"></div>
+      <div><label>Overall Target (Rs., 0 = Off)</label><input id="target_profit" type="number" step="50" value="0" onchange="syncBtTgt()"></div>
+      <div><label>Overall Max Loss (Rs., 0 = Off)</label><input id="max_loss" type="number" step="50" value="0"></div>
+      <div><label>Initial SL (Points)</label><input id="init_sl_pts" type="number" step="1" min="0" value="10"></div>
+      <div>
+        <label>Trail SL Step (Points)</label>
+        <select id="trail_step_pts">
+          <option value="5" selected>5 Points</option>
+          <option value="10">10 Points</option>
+          <option value="15">15 Points</option>
+          <option value="20">20 Points</option>
+        </select>
+      </div>
+      <div><label>Arm Time (IST)</label><input id="arm_time" type="text" value="09:00"></div>
+      <div><label>Market Open (IST)</label><input id="open_time" type="text" value="09:15"></div>
+      <div><label>Auto Close (IST)</label><input id="close_time" type="text" value="15:25"></div>
     </div>
 
     <div class="token-box">
@@ -181,10 +195,10 @@
   </div>
 
   <div class="panel">
-    <div class="panel-head"><h2>Backtest Engine (Calendar, Monthly &amp; Day-wise Trades)</h2></div>
+    <div class="panel-head"><h2>Backtest Engine (Real Historical Data Only &bull; Step-Up Trail SL)</h2></div>
     <div class="bt-row">
       <div><label>Trading Days</label><input id="bt_days" type="number" min="1" max="60" value="5"></div>
-      <div><label>Daily Target (Rs.)</label><input id="bt_target" type="number" step="50" value="500"></div>
+      <div><label>Daily Target (Rs., 0 = Off)</label><input id="bt_target" type="number" step="50" value="0"></div>
       <button class="btn-primary" style="margin:0;" onclick="runBt()">RUN BACKTEST</button>
     </div>
     <div style="margin-top:8px; font-size:12px; color:#cbd5e1;">
@@ -193,7 +207,7 @@
         Use each day's 09:15 candle close as Reference Line &amp; enter at next candle OPEN
       </label>
     </div>
-    <div id="bt_summary" class="bt-summary">Configure index &amp; target, then click RUN BACKTEST.</div>
+    <div id="bt_summary" class="bt-summary">Save your configuration, then click RUN BACKTEST using real historical market candles.</div>
     <div id="bt_details" style="margin-top:10px; overflow-x:auto;"></div>
   </div>
 
@@ -218,7 +232,7 @@ function toast(msg) {
   el.innerText = msg;
   el.style.display = 'block';
   clearTimeout(window._t);
-  window._t = setTimeout(() => { el.style.display = 'none'; }, 2400);
+  window._t = setTimeout(() => { el.style.display = 'none'; }, 2600);
 }
 function updateLotQtyUI() {
   const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
@@ -287,7 +301,7 @@ function syncModeBadge() {
   el.className = 'badge ' + (m === 'LIVE' ? 'live' : 'paper');
 }
 function syncBtTgt() {
-  document.getElementById('bt_target').value = document.getElementById('target_profit').value || '500';
+  document.getElementById('bt_target').value = document.getElementById('target_profit').value || '0';
 }
 function setSensex() {
   document.getElementById('index').value = 'SENSEX';
@@ -343,9 +357,14 @@ async function saveCfg() {
     index: idx,
     lots: parseInt(document.getElementById('lots').value || '1'),
     prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
-    ref_line: parseFloat(document.getElementById('ref_line').value || '25596.3'),
-    target_profit: parseFloat(document.getElementById('target_profit').value || '500'),
-    max_loss: parseFloat(document.getElementById('max_loss').value || '-2000'),
+    ref_line: parseFloat(document.getElementById('ref_line').value || '25598.0'),
+    target_profit: parseFloat(document.getElementById('target_profit').value || '0'),
+    max_loss: parseFloat(document.getElementById('max_loss').value || '0'),
+    init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '10'),
+    trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '5'),
+    arm_time: document.getElementById('arm_time').value.trim() || '09:00',
+    open_time: document.getElementById('open_time').value.trim() || '09:15',
+    close_time: document.getElementById('close_time').value.trim() || '15:25',
     upstox_access_token: document.getElementById('upstox_access_token').value.trim(),
     ce_instrument_key: document.getElementById('ce_instrument_key').value.trim(),
     pe_instrument_key: document.getElementById('pe_instrument_key').value.trim()
@@ -369,22 +388,21 @@ async function saveCfg() {
 async function ctrl(cmd) {
   const r = await fetch('/api/control/' + cmd, { method: 'POST' });
   const d = await r.json();
-  const runEl = document.getElementById('b_run');
-  if (cmd === 'start') {
-    runEl.innerText = 'RUNNING';
-    runEl.className = 'badge running';
-  } else if (cmd === 'stop') {
-    runEl.innerText = 'STOPPED';
-    runEl.className = 'badge';
+  if (d.status === 'market_closed') {
+    toast('Market is closed right now. Backtest works anytime.');
+  } else if (d.status === 'locked') {
+    toast('Day locked by Target/SL. Tap RESET DAY for next session.');
+  } else {
+    toast(cmd.toUpperCase() + ' executed');
   }
-  toast(cmd.toUpperCase() + ' executed');
   if (d.state) renderState(d.state, d.config || null);
   pollStatus();
 }
 async function runBt() {
-  const tgt = parseFloat(document.getElementById('bt_target').value || document.getElementById('target_profit').value || '500');
-  const ml = parseFloat(document.getElementById('max_loss').value || '-2000');
-  document.getElementById('bt_summary').innerHTML = 'Calculating historical backtest &amp; day-wise trades...';
+  const tgt = parseFloat(document.getElementById('bt_target').value || document.getElementById('target_profit').value || '0');
+  const ml = parseFloat(document.getElementById('max_loss').value || '0');
+  document.getElementById('bt_summary').innerHTML = 'Fetching real historical market candles &amp; running step-up Trail SL backtest...';
+  document.getElementById('bt_details').innerHTML = '';
   const r = await fetch('/api/backtest', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -392,17 +410,23 @@ async function runBt() {
       index: document.getElementById('index').value,
       lots: parseInt(document.getElementById('lots').value || '1'),
       prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
-      ref_line: parseFloat(document.getElementById('ref_line').value || '25596.3'),
+      ref_line: parseFloat(document.getElementById('ref_line').value || '25598.0'),
       target_profit: tgt,
       max_loss: ml,
+      init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '10'),
+      trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '5'),
       days: parseInt(document.getElementById('bt_days').value || '5'),
       use_day_first_candle_ref: document.getElementById('bt_day_1m_ref').checked
     })
   });
   const d = await r.json();
+  if (!d.ok) {
+    document.getElementById('bt_summary').innerHTML = `<span class="neg"><b>Real Historical Data Unavailable:</b> ${d.error || 'No real feed returned'}</span>`;
+    return;
+  }
   const oCls = d.overall_pnl >= 0 ? 'pos' : 'neg';
   document.getElementById('bt_summary').innerHTML =
-    `<b>${d.index}</b> (Lot ${d.lot_size}, Qty ${d.qty}, ${d.data_source}) &bull; Tgt: Rs.${tgt} | SL: Rs.${ml} &bull; Overall P&amp;L: <b class="${oCls}">Rs.${d.overall_pnl}</b> &bull; Win: <b class="pos">${d.win_days}</b> | Loss: <b class="neg">${d.loss_days}</b> / ${d.total_days} Days`;
+    `<b>${d.index}</b> (Lot ${d.lot_size}, Qty ${d.qty}, <b>${d.data_source}</b>) &bull; InitSL: ${d.init_sl_pts}pt | TrailStep: <b>${d.trail_step_pts}pt</b> | Tgt: ${d.target_profit} | SL: ${d.max_loss} &bull; Overall P&amp;L: <b class="${oCls}">Rs.${d.overall_pnl}</b> &bull; Win: <b class="pos">${d.win_days}</b> | Loss: <b class="neg">${d.loss_days}</b> / ${d.total_days} Days`;
 
   const cal = (d.daily || []).map(row => {
     const cls = row.pnl > 0 ? 'win' : (row.pnl < 0 ? 'loss' : '');
@@ -419,10 +443,10 @@ async function runBt() {
     const trs = (row.trade_details || []).length
       ? row.trade_details.map((tr, i) => {
           const tCls = tr.pnl >= 0 ? 'pos' : 'neg';
-          return `<tr><td>${i+1}</td><td><b>${tr.strike}</b></td><td>${tr.entry_time} @ ${tr.entry_price}</td><td>${tr.exit_time} @ ${tr.exit_price}</td><td class="${tCls}">Rs.${tr.pnl}</td><td>${tr.reason}</td></tr>`;
+          return `<tr><td>${i+1}</td><td><b>${tr.strike}</b></td><td>${tr.entry_time} @ ${tr.entry_price}</td><td>${tr.exit_time} @ ${tr.exit_price} (SL ${tr.trail_sl ?? '-'})</td><td class="${tCls}">Rs.${tr.pnl}</td><td>${tr.reason}</td></tr>`;
         }).join('')
       : `<tr><td colspan="6" style="color:#94a3b8;">No closed trades</td></tr>`;
-    return `<div class="day-box"><div class="day-title"><span>${row.date} &bull; Ref: ${row.ref_used} &bull; ${row.exit_reason}</span><span class="${pCls}">Day P&amp;L: Rs.${row.pnl} (Cum: Rs.${row.cum_pnl})</span></div><table><thead><tr><th>#</th><th>Strike</th><th>Entry</th><th>Exit</th><th>P&amp;L</th><th>Exit Reason</th></tr></thead><tbody>${trs}</tbody></table></div>`;
+    return `<div class="day-box"><div class="day-title"><span>${row.date} &bull; Ref: ${row.ref_used} &bull; ${row.exit_reason}</span><span class="${pCls}">Day P&amp;L: Rs.${row.pnl} (Cum: Rs.${row.cum_pnl})</span></div><table><thead><tr><th>#</th><th>Strike</th><th>Entry</th><th>Exit / Trail SL</th><th>P&amp;L</th><th>Exit Reason</th></tr></thead><tbody>${trs}</tbody></table></div>`;
   }).join('');
 
   document.getElementById('bt_details').innerHTML = `
@@ -444,9 +468,14 @@ function renderState(st, cfg, lotSizes) {
     document.getElementById('lots').value = cfg.lots || 1;
     document.getElementById('prev_close').value = cfg.prev_close;
     document.getElementById('ref_line').value = cfg.ref_line;
-    document.getElementById('target_profit').value = cfg.target_profit;
-    document.getElementById('max_loss').value = cfg.max_loss;
-    document.getElementById('bt_target').value = cfg.target_profit;
+    document.getElementById('target_profit').value = cfg.target_profit ?? 0;
+    document.getElementById('max_loss').value = cfg.max_loss ?? 0;
+    document.getElementById('bt_target').value = cfg.target_profit ?? 0;
+    if (cfg.init_sl_pts !== undefined) document.getElementById('init_sl_pts').value = cfg.init_sl_pts;
+    if (cfg.trail_step_pts !== undefined) document.getElementById('trail_step_pts').value = String(cfg.trail_step_pts);
+    if (cfg.arm_time) document.getElementById('arm_time').value = cfg.arm_time;
+    if (cfg.open_time) document.getElementById('open_time').value = cfg.open_time;
+    if (cfg.close_time) document.getElementById('close_time').value = cfg.close_time;
     if (cfg.ce_instrument_key) document.getElementById('ce_instrument_key').value = cfg.ce_instrument_key;
     if (cfg.pe_instrument_key) document.getElementById('pe_instrument_key').value = cfg.pe_instrument_key;
     _init = true;
@@ -456,24 +485,36 @@ function renderState(st, cfg, lotSizes) {
     if (cfg.lot_size) _lotMap[idxNow] = Number(cfg.lot_size);
     updateLotQtyUI();
     syncModeBadge();
-    document.getElementById('m_ref').innerText = `1m Ref: ${Number(cfg.ref_line || 0).toFixed(2)}`;
+    document.getElementById('m_ref').innerText = `09:15 Ref: ${Number(cfg.ref_line || 0).toFixed(2)}`;
     document.getElementById('m_prev').innerText = `Prev Close: ${Number(cfg.prev_close || 0).toFixed(2)}`;
   }
+
+  const mktCode = st.market_status || 'CLOSED';
+  const mktEl = document.getElementById('b_mkt');
+  mktEl.innerText = mktCode === 'OPEN' ? 'MKT OPEN' : 'MKT CLOSED';
+  mktEl.className = 'badge ' + (mktCode === 'OPEN' ? 'running' : 'closed');
+
   document.getElementById('b_src').innerText = st.data_source || 'READY';
   const runEl = document.getElementById('b_run');
-  runEl.innerText = st.running ? 'RUNNING' : (st.stopped_for_day ? 'DAY CLOSED' : 'STOPPED');
+  runEl.innerText = st.running ? 'RUNNING' : (st.stopped_for_day ? 'DAY LOCKED' : 'STOPPED');
   runEl.className = 'badge ' + (st.running ? 'running' : '');
 
   const pnl = Number(st.total_pnl || 0);
   const pnlEl = document.getElementById('m_pnl');
   pnlEl.innerText = 'Rs.' + pnl.toFixed(2);
   pnlEl.className = 'v ' + (pnl >= 0 ? 'pos' : 'neg');
-  document.getElementById('m_pnl_sub').innerText = st.stop_reason ? st.stop_reason : `Target Rs.${cfg ? cfg.target_profit : 500} | SL Rs.${cfg ? cfg.max_loss : -2000}`;
+  const tStep = cfg ? (cfg.trail_step_pts ?? 5) : 5;
+  const tDisp = cfg ? (cfg.target_profit ?? 0) : 0;
+  const mDisp = cfg ? (cfg.max_loss ?? 0) : 0;
+  document.getElementById('m_pnl_sub').innerText = st.stop_reason ? st.stop_reason : `Tgt Rs.${tDisp} | SL Rs.${mDisp} | Trail ${tStep}pt`;
 
   const posEl = document.getElementById('m_pos');
   posEl.innerText = st.position || 'NONE';
   posEl.className = 'v ' + (st.position === 'CE' ? 'pos' : (st.position === 'PE' ? 'neg' : ''));
-  document.getElementById('m_ent').innerText = st.position ? `Entry @ ${Number(st.entry_price).toFixed(2)} | LTP ${Number(st.current_option_ltp).toFixed(2)}` : (st.pending_side ? `Next Open -> ${st.pending_side}` : 'No active leg');
+  const tsl = Number(st.trail_sl_price || 0);
+  document.getElementById('m_ent').innerText = st.position
+    ? `Ent ${Number(st.entry_price).toFixed(2)} | LTP ${Number(st.current_option_ltp).toFixed(2)} | TrailSL ${tsl.toFixed(2)}`
+    : (st.pending_side ? `Next Open -> ${st.pending_side}` : 'No active leg');
 
   document.getElementById('m_spot').innerText = Number(st.index_ltp || 0).toFixed(2);
   document.getElementById('m_strike').innerText = st.fixed_strike || '-';
