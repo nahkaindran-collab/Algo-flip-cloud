@@ -6,15 +6,15 @@ app = Flask(__name__)
 
 cfg = {
     "mode": "PAPER", "index": "NIFTY", "lots": 1, "lot_size": 75,
-    "prev_close": 24120.0, "ref_line": 24135.0,
+    "prev_close": 25648.45, "ref_line": 25598.25,
     "target_profit": 4000.0, "max_loss": -2000.0,
     "upstox_access_token": "", "ce_instrument_key": "", "pe_instrument_key": ""
 }
 
 st = {
     "running": False, "stopped_for_day": False, "stop_reason": "",
-    "fixed_strike": 24100, "position": None, "entry_price": 0.0,
-    "current_option_ltp": 0.0, "index_ltp": 24135.0,
+    "fixed_strike": 25650, "position": None, "entry_price": 0.0,
+    "current_option_ltp": 0.0, "index_ltp": 25598.25,
     "realized_pnl": 0.0, "unrealized_pnl": 0.0, "total_pnl": 0.0,
     "data_source": "INIT", "logs": []
 }
@@ -30,7 +30,7 @@ def get_strike(pc, idx):
     step = 50 if idx == "NIFTY" else 100
     return int(round(pc / step) * step)
 
-def get_candles(idx, interval="5m", rng="60d"):
+def get_candles(idx, interval="1m", rng="5d"):
     sym = "^NSEI" if idx == "NIFTY" else "^NSEBANK"
     u = f"https://query1.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}"
     r = requests.get(u, params={"interval": interval, "range": rng}, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
@@ -39,12 +39,14 @@ def get_candles(idx, interval="5m", rng="60d"):
     if not res:
         return []
     ts_l = res[0].get("timestamp") or []
-    cl_l = (((res[0].get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
+    q = (((res[0].get("indicators") or {}).get("quote") or [{}])[0])
+    op_l, cl_l = q.get("open") or [], q.get("close") or []
     out = []
     for i, ts in enumerate(ts_l):
         if i < len(cl_l) and cl_l[i] is not None:
+            o_v = op_l[i] if i < len(op_l) and op_l[i] is not None else cl_l[i]
             d = datetime.utcfromtimestamp(ts) + timedelta(hours=5, minutes=30)
-            out.append({"date": d.strftime("%Y-%m-%d"), "time": d.strftime("%H:%M"), "close": round(float(cl_l[i]), 2)})
+            out.append({"date": d.strftime("%Y-%m-%d"), "time": d.strftime("%H:%M"), "open": round(float(o_v), 2), "close": round(float(cl_l[i]), 2)})
     return out
 
 def sync_ref(idx):
@@ -57,8 +59,7 @@ def sync_ref(idx):
         m1 = get_candles(idx, "1m", "5d")
         tm1 = [x for x in m1 if x["date"] == today_s]
         if not tm1 and m1:
-            ld = m1[-1]["date"]
-            tm1 = [x for x in m1 if x["date"] == ld]
+            tm1 = [x for x in m1 if x["date"] == m1[-1]["date"]]
         ref_v = None
         if tm1:
             o915 = [x for x in tm1 if x["time"] == "09:15"]
@@ -79,6 +80,7 @@ def sync_ref(idx):
 
 def loop_worker():
     ce_p = pe_p = 135.0
+    pending_side = None
     t = 0
     while True:
         time.sleep(1)
@@ -102,6 +104,7 @@ def loop_worker():
                     st["realized_pnl"] += st["unrealized_pnl"]
                     st["unrealized_pnl"] = 0.0
                     st["position"] = None
+                pending_side = None
                 st["running"] = False
                 st["stopped_for_day"] = True
                 st["stop_reason"] = f"Day Limit: Rs.{st['total_pnl']:.2f}"
@@ -109,19 +112,21 @@ def loop_worker():
                 continue
             t += 1
             if t % 5 == 0:
+                if pending_side:
+                    side = pending_side
+                    pending_side = None
+                    opt_p = ce_p if side == "CE" else pe_p
+                    if st["position"] and st["position"] != side:
+                        st["realized_pnl"] += st["unrealized_pnl"]
+                        st["unrealized_pnl"] = 0.0
+                        add_log(f"EXIT {st['position']} @ {st['current_option_ltp']} -> Flip {side}")
+                    st["position"], st["entry_price"], st["current_option_ltp"] = side, opt_p, opt_p
+                    add_log(f"OPEN BUY {side} {st['fixed_strike']} @ {opt_p}")
                 ref = cfg["ref_line"]
                 if st["index_ltp"] > ref and st["position"] != "CE":
-                    if st["position"] == "PE":
-                        st["realized_pnl"] += (pe_p - st["entry_price"]) * qty
-                        add_log("EXIT PE -> Flip CE")
-                    st["position"], st["entry_price"], st["current_option_ltp"] = "CE", ce_p, ce_p
-                    add_log(f"BUY CE @ {ce_p}")
+                    pending_side = "CE"
                 elif st["index_ltp"] < ref and st["position"] != "PE":
-                    if st["position"] == "CE":
-                        st["realized_pnl"] += (ce_p - st["entry_price"]) * qty
-                        add_log("EXIT CE -> Flip PE")
-                    st["position"], st["entry_price"], st["current_option_ltp"] = "PE", pe_p, pe_p
-                    add_log(f"BUY PE @ {pe_p}")
+                    pending_side = "PE"
         except Exception as e:
             add_log(f"Loop err: {e}")
 
@@ -188,13 +193,19 @@ def api_bt():
     use_1st = bool(b.get("use_day_first_candle_ref", True))
 
     by_day = {}
-    src = "HISTORICAL_5M"
+    src = "HISTORICAL_1M"
     try:
-        for c in get_candles(idx, "5m", "60d"):
+        for c in get_candles(idx, "1m", "5d"):
             by_day.setdefault(c["date"], []).append(c)
     except Exception:
         by_day = {}
-
+    if not by_day:
+        try:
+            src = "HISTORICAL_5M"
+            for c in get_candles(idx, "5m", "60d"):
+                by_day.setdefault(c["date"], []).append(c)
+        except Exception:
+            by_day = {}
     if not by_day:
         src = "SYNTHETIC_FALLBACK"
         dt = ist_now().date()
@@ -202,7 +213,7 @@ def api_bt():
             if dt.weekday() < 5:
                 ds = dt.strftime("%Y-%m-%d")
                 sp = float(b.get("ref_line") or cfg["ref_line"])
-                by_day[ds] = [{"date": ds, "time": f"09:{15+i*5:02d}", "close": round(sp + random.uniform(-15, 15), 2)} for i in range(25)]
+                by_day[ds] = [{"date": ds, "time": f"09:{15+i:02d}", "open": sp, "close": round(sp + random.uniform(-15, 15), 2)} for i in range(25)]
             dt = dt.fromordinal(dt.toordinal() - 1)
 
     sel_days = sorted(by_day.keys())[-days:]
@@ -213,35 +224,54 @@ def api_bt():
         if use_1st and cs:
             c915 = [x for x in cs if x["time"] == "09:15"]
             ref_d = c915[0]["close"] if c915 else cs[0]["close"]
+            start_i = (cs.index(c915[0]) + 1) if c915 else 1
         else:
             ref_d = float(b.get("ref_line") or cfg["ref_line"])
+            start_i = 0
+
         pos = None
+        pending = None
         ent = pnl_pts = 0.0
         trades = 0
         reason = "Close"
-        for c in cs:
-            sp = c["close"]
-            ce_p = max(5.0, 135.0 + (sp - ref_d) * 0.5)
-            pe_p = max(5.0, 135.0 - (sp - ref_d) * 0.5)
-            open_pts = ((ce_p - ent) if pos == "CE" else ((pe_p - ent) if pos == "PE" else 0.0))
+
+        for i in range(start_i, len(cs)):
+            c = cs[i]
+            sp_o = c["open"]
+            sp_c = c["close"]
+
+            # Execute signal from previous candle close at THIS candle's OPEN
+            if pending is not None:
+                side = pending
+                pending = None
+                opt_o = max(5.0, 135.0 + ((sp_o - ref_d) * 0.5 if side == "CE" else -(sp_o - ref_d) * 0.5))
+                if pos is not None and pos != side:
+                    pnl_pts += (opt_o - ent)
+                    pos = None
+                if pos != side:
+                    pos, ent, trades = side, opt_o, trades + 1
+
+            ce_c = max(5.0, 135.0 + (sp_c - ref_d) * 0.5)
+            pe_c = max(5.0, 135.0 - (sp_c - ref_d) * 0.5)
+            open_pts = ((ce_c - ent) if pos == "CE" else ((pe_c - ent) if pos == "PE" else 0.0))
             cur_pnl = (pnl_pts + open_pts) * qty
             if cur_pnl >= tgt or cur_pnl <= ml:
                 pnl_pts += open_pts
                 pos = None
+                pending = None
                 reason = "Target" if cur_pnl >= tgt else "MaxLoss"
                 break
-            if sp > ref_d and pos != "CE":
-                if pos == "PE":
-                    pnl_pts += (pe_p - ent)
-                pos, ent, trades = "CE", ce_p, trades + 1
-            elif sp < ref_d and pos != "PE":
-                if pos == "CE":
-                    pnl_pts += (ce_p - ent)
-                pos, ent, trades = "PE", pe_p, trades + 1
-        if pos == "CE":
+
+            if sp_c > ref_d and pos != "CE":
+                pending = "CE"
+            elif sp_c < ref_d and pos != "PE":
+                pending = "PE"
+
+        if pos == "CE" and cs:
             pnl_pts += (max(5.0, 135.0 + (cs[-1]["close"] - ref_d) * 0.5) - ent)
-        elif pos == "PE":
+        elif pos == "PE" and cs:
             pnl_pts += (max(5.0, 135.0 - (cs[-1]["close"] - ref_d) * 0.5) - ent)
+
         dpnl = round(pnl_pts * qty, 2)
         overall = round(overall + dpnl, 2)
         if dpnl > 0:
@@ -273,4 +303,3 @@ def home():
         with open(p, "r", encoding="utf-8") as f:
             return make_response(f.read(), 200)
     return make_response("<h3>Flip Algo Running</h3>", 200)
-    
