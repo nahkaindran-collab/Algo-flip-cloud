@@ -1,10 +1,11 @@
 from contextlib import asynccontextmanager
-from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from datetime import datetime
-import asyncio
 import random
+import threading
+import time
 import requests
 
 config = {
@@ -42,6 +43,8 @@ state = {
     "first_candle_done": False,
     "logs": []
 }
+
+stop_event = threading.Event()
 
 
 def log_msg(msg: str):
@@ -189,12 +192,12 @@ def evaluate_targets():
         log_msg(f"STOPPED FOR DAY: {state['stop_reason']}")
 
 
-async def background_worker():
+def worker_loop():
     ce_p, pe_p = 140.0, 140.0
     tick = 0
-    while True:
+    while not stop_event.is_set():
+        time.sleep(1)
         try:
-            await asyncio.sleep(1)
             now_hm = datetime.now().strftime("%H:%M")
             if now_hm == config["schedule_start"] and not state["running"] and not state["stopped_for_day"]:
                 state["running"] = True
@@ -221,8 +224,6 @@ async def background_worker():
                 tick += 1
                 if tick % 5 == 0:
                     process_candle(state["index_ltp"], ce_p, pe_p)
-        except asyncio.CancelledError:
-            break
         except Exception as e:
             log_msg(f"Worker warning: {e}")
 
@@ -230,19 +231,16 @@ async def background_worker():
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
     state["fixed_strike"] = calc_strike(config["prev_close"], config["index"])
-    task = asyncio.create_task(background_worker())
+    stop_event.clear()
+    t = threading.Thread(target=worker_loop, daemon=True)
+    t.start()
     try:
         yield
     finally:
-        task.cancel()
+        stop_event.set()
 
 
 app = FastAPI(lifespan=lifespan)
-
-
-@app.exception_handler(Exception)
-async def global_err_handler(request: Request, exc: Exception):
-    return JSONResponse(status_code=500, content={"error": str(exc)})
 
 
 @app.get("/api/status")
@@ -495,3 +493,4 @@ refresh();
 @app.get("/", response_class=HTMLResponse)
 def home():
     return HTML_PAGE
+            
