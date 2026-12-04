@@ -78,7 +78,7 @@
     <div class="pill-row">
       <span id="p_mode" class="pill paper">PAPER</span>
       <span id="p_run" class="pill">STOPPED</span>
-      <span id="p_src" class="pill">SYNCING</span>
+      <span id="p_src" class="pill">READY</span>
     </div>
   </div>
 
@@ -248,7 +248,7 @@ async function syncNow() {
   if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  showToast(`${idx}: PrevClose ${d.prev_close} | 1m Ref ${d.ref_line}`);
+  showToast(`${idx}: Sync started`);
   refresh();
 }
 async function saveCfg() {
@@ -270,11 +270,19 @@ async function saveCfg() {
   const d = await r.json();
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  showToast('Settings saved & keys synced');
+  showToast('Settings saved');
   refresh();
 }
 async function ctrl(cmd) {
   await fetch('/api/control/' + cmd, { method: 'POST' });
+  const runPill = document.getElementById('p_run');
+  if (cmd === 'start') {
+    runPill.innerText = 'RUNNING';
+    runPill.className = 'pill on';
+  } else if (cmd === 'stop') {
+    runPill.innerText = 'STOPPED';
+    runPill.className = 'pill';
+  }
   showToast('Action: ' + cmd.toUpperCase());
   refresh();
 }
@@ -359,7 +367,5 @@ async function refresh() {
       if (cfg.pe_instrument_key) document.getElementById('pe_instrument_key').value = cfg.pe_instrument_key;
       _formInitialized = true;
     }
-    document.getElementById('p_src').innerText = st.data_source || 'READY';
-    const runPill = document.getElementById('p_run');
-    runPill.innerText = st.running ? 'RUNNING' : (st.stopped_for_day ? 'DAY CLOSED' : 'STOPPED');
-    runPill.className = 'pill 
+    const srcTxt = st.data_source || 'READY';
+    document.ge
