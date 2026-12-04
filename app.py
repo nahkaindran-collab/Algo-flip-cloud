@@ -1,12 +1,12 @@
-from contextlib import asynccontextmanager
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from flask import Flask, request, jsonify, Response
 from pydantic import BaseModel
 from datetime import datetime
 import random
 import threading
 import time
 import requests
+
+app = Flask(__name__)
 
 config = {
     "mode": "PAPER",
@@ -228,38 +228,29 @@ def worker_loop():
             log_msg(f"Worker warning: {e}")
 
 
-@asynccontextmanager
-async def lifespan(app_instance: FastAPI):
-    state["fixed_strike"] = calc_strike(config["prev_close"], config["index"])
-    stop_event.clear()
-    t = threading.Thread(target=worker_loop, daemon=True)
-    t.start()
-    try:
-        yield
-    finally:
-        stop_event.set()
+state["fixed_strike"] = calc_strike(config["prev_close"], config["index"])
+_worker_thread = threading.Thread(target=worker_loop, daemon=True)
+_worker_thread.start()
 
 
-app = FastAPI(lifespan=lifespan)
-
-
-@app.get("/api/status")
+@app.route("/api/status")
 def api_status():
-    return {"config": config, "state": state}
+    return jsonify({"config": config, "state": state})
 
 
-@app.post("/api/config")
-def api_config(payload: ConfigIn):
+@app.route("/api/config", methods=["POST"])
+def api_config():
+    payload = ConfigIn(**(request.get_json(force=True) or {}))
     config.update(payload.model_dump())
     config["lot_size"] = 75 if config["index"] == "NIFTY" else 30
     state["fixed_strike"] = calc_strike(config["prev_close"], config["index"])
     state["index_ltp"] = config["ref_line"]
     log_msg(f"Saved: {config['mode']} | {config['index']} {state['fixed_strike']} | Target Rs.{config['target_profit']}")
-    return {"status": "ok"}
+    return jsonify({"status": "ok"})
 
 
-@app.post("/api/control/{cmd}")
-def api_control(cmd: str):
+@app.route("/api/control/<cmd>", methods=["POST"])
+def api_control(cmd):
     if cmd == "start":
         state["stopped_for_day"] = False
         state["stop_reason"] = ""
@@ -279,11 +270,12 @@ def api_control(cmd: str):
         state["first_candle_done"] = False
         state["stop_reason"] = ""
         log_msg("Session reset")
-    return {"status": "ok"}
+    return jsonify({"status": "ok"})
 
 
-@app.post("/api/backtest")
-def api_backtest(bt: BacktestIn):
+@app.route("/api/backtest", methods=["POST"])
+def api_backtest():
+    bt = BacktestIn(**(request.get_json(force=True) or {}))
     lot_sz = 75 if bt.index == "NIFTY" else 30
     qty = bt.lots * lot_sz
     spot = bt.ref_line
@@ -342,11 +334,11 @@ def api_backtest(bt: BacktestIn):
     elif pos == "PE":
         realized += (pe_l - entry) * qty
 
-    return {
+    return jsonify({
         "total_pnl": round(realized, 2),
         "trades": trades,
         "exit_reason": exit_reason
-    }
+    })
 
 
 HTML_PAGE = """<!DOCTYPE html>
@@ -490,7 +482,7 @@ refresh();
 """
 
 
-@app.get("/", response_class=HTMLResponse)
+@app.route("/")
 def home():
-    return HTML_PAGE
-            
+    return Response(HTML_PAGE, mimetype="text/html")
+    
