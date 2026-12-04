@@ -1,12 +1,11 @@
-from fastapi import FastAPI
-from fastapi.responses import HTMLResponse
+from contextlib import asynccontextmanager
+from fastapi import FastAPI, Request
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 from datetime import datetime
 import asyncio
 import random
 import requests
-
-app = FastAPI()
 
 config = {
     "mode": "PAPER",
@@ -57,19 +56,19 @@ def calc_strike(prev_close: float, idx: str) -> int:
 
 
 class ConfigIn(BaseModel):
-    mode: str
-    index: str
-    timeframe_min: int
-    lots: int
-    prev_close: float
-    ref_line: float
-    auto_ref_from_first_candle: bool
-    target_profit: float
-    max_loss: float
-    point_sl: float
-    point_target: float
-    schedule_start: str
-    schedule_stop: str
+    mode: str = "PAPER"
+    index: str = "NIFTY"
+    timeframe_min: int = 1
+    lots: int = 1
+    prev_close: float = 24120.0
+    ref_line: float = 24135.0
+    auto_ref_from_first_candle: bool = True
+    target_profit: float = 4000.0
+    max_loss: float = -2000.0
+    point_sl: float = 0.0
+    point_target: float = 0.0
+    schedule_start: str = "09:15"
+    schedule_stop: str = "15:25"
     upstox_access_token: str = ""
     ce_instrument_key: str = ""
     pe_instrument_key: str = ""
@@ -125,7 +124,7 @@ def exit_pos(reason: str):
     pnl = (state["current_option_ltp"] - state["entry_price"]) * qty
     state["realized_pnl"] += pnl
     state["unrealized_pnl"] = 0.0
-    log_msg(f"EXIT {side} @ {state['current_option_ltp']:.2f} | P&L: ₹{pnl:.2f} ({reason})")
+    log_msg(f"EXIT {side} @ {state['current_option_ltp']:.2f} | P&L: Rs.{pnl:.2f} ({reason})")
     state["position"] = None
     state["entry_price"] = 0.0
 
@@ -180,13 +179,13 @@ def evaluate_targets():
         exit_pos("Overall Profit Target Hit")
         state["running"] = False
         state["stopped_for_day"] = True
-        state["stop_reason"] = f"Target Reached: ₹{state['total_pnl']:.2f}"
+        state["stop_reason"] = f"Target Reached: Rs.{state['total_pnl']:.2f}"
         log_msg(f"STOPPED FOR DAY: {state['stop_reason']}")
     elif state["total_pnl"] <= config["max_loss"]:
         exit_pos("Overall Max Loss Hit")
         state["running"] = False
         state["stopped_for_day"] = True
-        state["stop_reason"] = f"Max Loss Hit: ₹{state['total_pnl']:.2f}"
+        state["stop_reason"] = f"Max Loss Hit: Rs.{state['total_pnl']:.2f}"
         log_msg(f"STOPPED FOR DAY: {state['stop_reason']}")
 
 
@@ -194,39 +193,56 @@ async def background_worker():
     ce_p, pe_p = 140.0, 140.0
     tick = 0
     while True:
-        await asyncio.sleep(1)
-        now_hm = datetime.now().strftime("%H:%M")
-        if now_hm == config["schedule_start"] and not state["running"] and not state["stopped_for_day"]:
-            state["running"] = True
-            log_msg("Scheduled Start Triggered")
-        if now_hm == config["schedule_stop"] and state["running"]:
-            exit_pos("Scheduled Stop")
-            state["running"] = False
-            state["stopped_for_day"] = True
-            log_msg("Scheduled Stop Triggered")
+        try:
+            await asyncio.sleep(1)
+            now_hm = datetime.now().strftime("%H:%M")
+            if now_hm == config["schedule_start"] and not state["running"] and not state["stopped_for_day"]:
+                state["running"] = True
+                log_msg("Scheduled Start Triggered")
+            if now_hm == config["schedule_stop"] and state["running"]:
+                exit_pos("Scheduled Stop")
+                state["running"] = False
+                state["stopped_for_day"] = True
+                log_msg("Scheduled Stop Triggered")
 
-        if not state["running"] or state["stopped_for_day"]:
-            continue
+            if not state["running"] or state["stopped_for_day"]:
+                continue
 
-        if config["mode"] == "PAPER":
-            delta = random.uniform(-10, 10)
-            state["index_ltp"] = round(state["index_ltp"] + delta, 2)
-            ce_p = max(5.0, round(ce_p + delta * 0.5, 2))
-            pe_p = max(5.0, round(pe_p - delta * 0.5, 2))
-            if state["position"] == "CE":
-                state["current_option_ltp"] = ce_p
-            elif state["position"] == "PE":
-                state["current_option_ltp"] = pe_p
-            evaluate_targets()
-            tick += 1
-            if tick % 5 == 0:
-                process_candle(state["index_ltp"], ce_p, pe_p)
+            if config["mode"] == "PAPER":
+                delta = random.uniform(-10, 10)
+                state["index_ltp"] = round(state["index_ltp"] + delta, 2)
+                ce_p = max(5.0, round(ce_p + delta * 0.5, 2))
+                pe_p = max(5.0, round(pe_p - delta * 0.5, 2))
+                if state["position"] == "CE":
+                    state["current_option_ltp"] = ce_p
+                elif state["position"] == "PE":
+                    state["current_option_ltp"] = pe_p
+                evaluate_targets()
+                tick += 1
+                if tick % 5 == 0:
+                    process_candle(state["index_ltp"], ce_p, pe_p)
+        except asyncio.CancelledError:
+            break
+        except Exception as e:
+            log_msg(f"Worker warning: {e}")
 
 
-@app.on_event("startup")
-async def on_startup():
+@asynccontextmanager
+async def lifespan(app_instance: FastAPI):
     state["fixed_strike"] = calc_strike(config["prev_close"], config["index"])
-    asyncio.create_task(background_worker())
+    task = asyncio.create_task(background_worker())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(lifespan=lifespan)
+
+
+@app.exception_handler(Exception)
+async def global_err_handler(request: Request, exc: Exception):
+    return JSONResponse(status_code=500, content={"error": str(exc)})
 
 
 @app.get("/api/status")
@@ -236,11 +252,11 @@ def api_status():
 
 @app.post("/api/config")
 def api_config(payload: ConfigIn):
-    config.update(payload.dict())
+    config.update(payload.model_dump())
     config["lot_size"] = 75 if config["index"] == "NIFTY" else 30
     state["fixed_strike"] = calc_strike(config["prev_close"], config["index"])
     state["index_ltp"] = config["ref_line"]
-    log_msg(f"Saved: {config['mode']} | {config['index']} {state['fixed_strike']} | Target ₹{config['target_profit']}")
+    log_msg(f"Saved: {config['mode']} | {config['index']} {state['fixed_strike']} | Target Rs.{config['target_profit']}")
     return {"status": "ok"}
 
 
@@ -280,7 +296,7 @@ def api_backtest(bt: BacktestIn):
     trades = 0
     exit_reason = "End of Sample"
 
-    for _ in range(bt.candles):
+    for _ in range(max(1, min(bt.candles, 500))):
         mv = random.uniform(-14, 14)
         spot = round(spot + mv, 2)
         ce_l = max(5.0, round(ce_l + mv * 0.5, 2))
@@ -335,10 +351,7 @@ def api_backtest(bt: BacktestIn):
     }
 
 
-@app.get("/", response_class=HTMLResponse)
-def home():
-    return """
-<!DOCTYPE html>
+HTML_PAGE = """<!DOCTYPE html>
 <html>
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -367,7 +380,7 @@ def home():
     <h2>Flip Algo Cloud</h2>
     <div>Status: <b id="st_run">STOPPED</b> | Mode: <b id="st_mode">PAPER</b> | Strike: <b id="st_strike">-</b></div>
     <div>Active Position: <b id="st_pos">NONE</b> | Spot: <b id="st_spot">-</b></div>
-    <div style="margin-top:8px;">Total P&L: <span id="st_pnl" class="pnl-pos">₹0.00</span></div>
+    <div style="margin-top:8px;">Total P&L: <span id="st_pnl" class="pnl-pos">Rs.0.00</span></div>
     <div class="row-btns">
       <button class="btn-green" onclick="ctrl('start')">START</button>
       <button class="btn-red" onclick="ctrl('stop')">STOP</button>
@@ -384,8 +397,8 @@ def home():
       <div><label>Lots</label><input id="lots" type="number" value="1"></div>
       <div><label>Prev Day Close</label><input id="prev_close" type="number" step="0.05" value="24120"></div>
       <div><label>Reference Line</label><input id="ref_line" type="number" step="0.05" value="24135"></div>
-      <div><label>Target Profit (₹)</label><input id="target_profit" type="number" value="4000"></div>
-      <div><label>Max Loss (₹)</label><input id="max_loss" type="number" value="-2000"></div>
+      <div><label>Target Profit</label><input id="target_profit" type="number" value="4000"></div>
+      <div><label>Max Loss</label><input id="max_loss" type="number" value="-2000"></div>
       <div><label>Point SL (0=Off)</label><input id="point_sl" type="number" value="0"></div>
       <div><label>Point Target (0=Off)</label><input id="point_target" type="number" value="0"></div>
       <div><label>Auto Start (HH:MM)</label><input id="schedule_start" type="text" value="09:15"></div>
@@ -404,7 +417,7 @@ def home():
     <h3>Quick Backtest</h3>
     <div class="grid">
       <div><label>Candles Count</label><input id="bt_candles" type="number" value="60"></div>
-      <div><label>Target (₹)</label><input id="bt_target" type="number" value="4000"></div>
+      <div><label>Target</label><input id="bt_target" type="number" value="4000"></div>
     </div>
     <div class="row-btns"><button class="btn-blue" onclick="runBt()">RUN BACKTEST</button></div>
     <div id="bt_res" style="margin-top:8px; font-size:13px;"></div>
@@ -456,7 +469,7 @@ async function runBt() {
     })
   });
   const d = await res.json();
-  document.getElementById('bt_res').innerText = `Backtest P&L: ₹${d.total_pnl} | Trades: ${d.trades} | Exit: ${d.exit_reason}`;
+  document.getElementById('bt_res').innerText = `Backtest P&L: Rs.${d.total_pnl} | Trades: ${d.trades} | Exit: ${d.exit_reason}`;
 }
 async function refresh() {
   const r = await fetch('/api/status');
@@ -467,7 +480,7 @@ async function refresh() {
   document.getElementById('st_pos').innerText = d.state.position || 'NONE';
   document.getElementById('st_spot').innerText = d.state.index_ltp;
   const pnlEl = document.getElementById('st_pnl');
-  pnlEl.innerText = '₹' + d.state.total_pnl.toFixed(2);
+  pnlEl.innerText = 'Rs.' + d.state.total_pnl.toFixed(2);
   pnlEl.className = d.state.total_pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
   document.getElementById('logs').innerHTML = d.state.logs.map(x => '<div>'+x+'</div>').join('');
 }
@@ -477,3 +490,8 @@ refresh();
 </body>
 </html>
 """
+
+
+@app.get("/", response_class=HTMLResponse)
+def home():
+    return HTML_PAGE
