@@ -50,10 +50,16 @@
   input, select { width: 100%; padding: 9px 10px; border-radius: 9px; border: 1px solid #334155; background: var(--card2); color: var(--text); font-size: 13px; }
   .chk-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
   .chk-row input { width: auto; }
-  .sec-title { font-size: 12px; font-weight: 700; color: #93c5fd; margin: 14px 0 8px; text-transform: uppercase; }
+  .sec-title { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; color: #93c5fd; margin: 14px 0 8px; text-transform: uppercase; }
   .bt-box { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
   @media (max-width: 560px) { .bt-box { grid-template-columns: 1fr 1fr; } .bt-box button { grid-column: 1 / -1; } }
   .bt-result { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--card2); border: 1px solid #1e293b; font-size: 13px; }
+  .cal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .cal-day { padding: 8px 10px; border-radius: 10px; border: 1px solid #1f2937; background: var(--card2); font-size: 11px; }
+  .cal-day.win { border-color: #16a34a; background: rgba(22, 163, 74, 0.12); }
+  .cal-day.loss { border-color: #dc2626; background: rgba(220, 38, 38, 0.12); }
+  .day-card { background: var(--card2); border: 1px solid #1e293b; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
+  .day-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
   .logs { background: #060911; border: 1px solid #1e293b; border-radius: 10px; padding: 10px; max-height: 220px; overflow-y: auto; font-family: monospace; font-size: 12px; }
   .log-line { padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
   .toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: #1d4ed8; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; display: none; z-index: 99; }
@@ -67,7 +73,7 @@
   <div class="topbar">
     <div class="brand">
       <h1>Flip Algo Super Dashboard</h1>
-      <p>CE / PE Reference Flip &bull; NIFTY / BANKNIFTY / SENSEX &bull; Daily Target/SL Lock</p>
+      <p>CE / PE Reference Flip &bull; NIFTY / BANKNIFTY / SENSEX &bull; Auto Keys &amp; Trade Audit</p>
     </div>
     <div class="pill-row">
       <span id="p_mode" class="pill paper">PAPER</span>
@@ -104,6 +110,7 @@
       <h2>Engine Controls</h2>
       <div class="pill-row">
         <button class="btn-chip" onclick="syncNow()">PULL PREV CLOSE &amp; 1M REF</button>
+        <button class="btn-chip" onclick="pullKeysNow()">AUTO-PULL CE/PE KEYS</button>
         <button class="btn-chip" onclick="preset('nifty500')">NIFTY Rs.500</button>
         <button class="btn-chip" onclick="preset('sensex')">SENSEX</button>
       </div>
@@ -129,30 +136,29 @@
       </div>
       <div><label>Timeframe</label><select id="timeframe_min"><option value="1">1 Min</option><option value="3">3 Min</option><option value="5">5 Min</option><option value="15">15 Min</option></select></div>
       <div><label>Lots</label><input id="lots" type="number" min="1" value="1"></div>
-      <div><label>Prev Day Close (Auto)</label><input id="prev_close" type="number" step="0.05" value="25648.45"></div>
+      <div><label>Prev Day Close (Auto)</label><input id="prev_close" type="number" step="0.05" value="25648.45" onchange="pullKeysNow()"></div>
       <div><label>Reference Line (Today 1m Close)</label><input id="ref_line" type="number" step="0.05" value="25596.3"></div>
       <div><label>Overall Target (Rs.)</label><input id="target_profit" type="number" step="50" value="500" onchange="syncBtLimits()"></div>
       <div><label>Overall Max Loss (Rs.)</label><input id="max_loss" type="number" step="50" value="-2000"></div>
-      <div><label>Point SL (0=Off)</label><input id="point_sl" type="number" step="0.5" value="0"></div>
-      <div><label>Point Target (0=Off)</label><input id="point_target" type="number" step="0.5" value="0"></div>
-      <div><label>Auto Start (HH:MM)</label><input id="schedule_start" type="text" value="09:15"></div>
-      <div><label>Auto Stop (HH:MM)</label><input id="schedule_stop" type="text" value="15:25"></div>
     </div>
     <div class="chk-row">
       <input id="auto_ref" type="checkbox" checked>
       <label for="auto_ref" style="margin:0;">Auto Reference from 1st candle close</label>
     </div>
-    <div class="sec-title">Upstox Live Broker Keys</div>
+    <div class="sec-title">
+      <span>Upstox Live Broker Keys (Auto-Pulled by Strike &amp; Expiry)</span>
+      <button class="btn-chip" onclick="pullKeysNow()">FETCH KEYS NOW</button>
+    </div>
     <div class="form-grid">
-      <div style="grid-column: span 2;"><label>Upstox Access Token</label><input id="upstox_access_token" type="password" placeholder="Bearer token for LIVE"></div>
-      <div><label>CE Instrument Key</label><input id="ce_instrument_key" type="text" placeholder="NSE_FO|..."></div>
-      <div><label>PE Instrument Key</label><input id="pe_instrument_key" type="text" placeholder="NSE_FO|..."></div>
+      <div style="grid-column: span 2;"><label>Upstox Access Token</label><input id="upstox_access_token" type="password" placeholder="Paste Bearer token &amp; click FETCH KEYS NOW" onchange="pullKeysNow()"></div>
+      <div><label>CE Instrument Key (Auto)</label><input id="ce_instrument_key" type="text" placeholder="Auto-filled CE key"></div>
+      <div><label>PE Instrument Key (Auto)</label><input id="pe_instrument_key" type="text" placeholder="Auto-filled PE key"></div>
     </div>
     <button class="btn-save" onclick="saveCfg()">SAVE &amp; APPLY SETTINGS</button>
   </div>
 
   <div class="card">
-    <div class="card-hdr"><h2>Historical Strategy Backtest (Day-by-Day &amp; Month-on-Month)</h2></div>
+    <div class="card-hdr"><h2>Historical Strategy Backtest (Calendar, Monthly &amp; Trade-by-Trade)</h2></div>
     <div class="bt-box">
       <div><label>Trading Days</label><input id="bt_days" type="number" min="1" max="60" value="5"></div>
       <div><label>Target (Rs. - Synced)</label><input id="bt_target" type="number" step="50" value="500"></div>
@@ -185,7 +191,7 @@ function showToast(msg) {
   t.innerText = msg;
   t.style.display = 'block';
   clearTimeout(window._tt);
-  window._tt = setTimeout(() => { t.style.display = 'none'; }, 2200);
+  window._tt = setTimeout(() => { t.style.display = 'none'; }, 2400);
 }
 function syncModePill() {
   const m = document.getElementById('mode').value;
@@ -208,16 +214,40 @@ function preset(name) {
   }
   showToast('Preset applied');
 }
+async function pullKeysNow() {
+  const r = await fetch('/api/resolve-keys', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      index: document.getElementById('index').value,
+      prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
+      upstox_access_token: document.getElementById('upstox_access_token').value
+    })
+  });
+  const d = await r.json();
+  if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
+  if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
+  if (d.ok) {
+    showToast(`Auto Keys (${d.expiry}): ${d.ce_symbol || d.ce_instrument_key}`);
+  } else if (d.error) {
+    showToast(d.error);
+  }
+}
 async function syncNow() {
   const idx = document.getElementById('index').value;
   const r = await fetch('/api/sync-market', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ index: idx })
+    body: JSON.stringify({
+      index: idx,
+      upstox_access_token: document.getElementById('upstox_access_token').value
+    })
   });
   const d = await r.json();
   if (d.prev_close !== undefined) document.getElementById('prev_close').value = d.prev_close;
   if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
+  if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
+  if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
   showToast(`${idx}: PrevClose ${d.prev_close} | 1m Ref ${d.ref_line}`);
   refresh();
 }
@@ -236,8 +266,11 @@ async function saveCfg() {
     ce_instrument_key: document.getElementById('ce_instrument_key').value,
     pe_instrument_key: document.getElementById('pe_instrument_key').value
   };
-  await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
-  showToast('Settings saved');
+  const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const d = await r.json();
+  if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
+  if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
+  showToast('Settings saved & keys synced');
   refresh();
 }
 async function ctrl(cmd) {
@@ -248,13 +281,14 @@ async function ctrl(cmd) {
 async function runBt() {
   const tgtVal = parseFloat(document.getElementById('bt_target').value || document.getElementById('target_profit').value || '500');
   const mlVal = parseFloat(document.getElementById('max_loss').value || '-2000');
-  document.getElementById('bt_res').innerHTML = 'Running backtest with daily Target/MaxLoss lock...';
+  document.getElementById('bt_res').innerHTML = 'Running backtest across historical candles &amp; building trade log...';
   const res = await fetch('/api/backtest', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       index: document.getElementById('index').value,
       lots: parseInt(document.getElementById('lots').value || '1'),
+      prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
       ref_line: parseFloat(document.getElementById('ref_line').value || '25596.3'),
       target_profit: tgtVal,
       max_loss: mlVal,
@@ -267,21 +301,46 @@ async function runBt() {
   document.getElementById('bt_res').innerHTML =
     `<b>${d.index}</b> (${d.data_source}) &bull; Tgt: Rs.${tgtVal} | SL: Rs.${mlVal} &bull; Overall P&amp;L: <span class="${ovCls}">Rs.${d.overall_pnl}</span> &bull; Profit Days: <b class="pos">${d.win_days}</b> &bull; Loss Days: <b class="neg">${d.loss_days}</b> / ${d.total_days} Days`;
 
+  const calHtml = (d.daily || []).map(row => {
+    const cls = row.pnl > 0 ? 'win' : (row.pnl < 0 ? 'loss' : '');
+    const pCls = row.pnl > 0 ? 'pos' : (row.pnl < 0 ? 'neg' : '');
+    return `<div class="cal-day ${cls}"><div><b>${row.date}</b></div><div class="${pCls}" style="font-weight:800; margin-top:2px;">Rs.${row.pnl}</div><div style="color:#9ca3af;">${row.trades}T &bull; ${row.exit_reason}</div></div>`;
+  }).join('');
+
   const mRows = (d.monthly || []).map(m =>
     `<tr><td><b>${m.month}</b></td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">Rs.${m.pnl}</td><td class="${m.cum_pnl >= 0 ? 'pos' : 'neg'}">Rs.${m.cum_pnl}</td><td>${m.win_days}W / ${m.loss_days}L</td><td>${m.trades}</td></tr>`
   ).join('');
 
-  const dRows = (d.daily || []).slice().reverse().map(row => {
-    const cls = row.pnl > 0 ? 'pos' : (row.pnl < 0 ? 'neg' : '');
-    const badge = row.status === 'PROFIT' ? '<span class="pos">PROFIT</span>' : (row.status === 'LOSS' ? '<span class="neg">LOSS</span>' : 'FLAT');
-    return `<tr><td>${row.date}</td><td>${badge}</td><td class="${cls}">Rs.${row.pnl}</td><td>Rs.${row.cum_pnl}</td><td>Ref ${row.ref_used} &bull; ${row.trades}T (${row.exit_reason})</td></tr>`
+  const dayDetailsHtml = (d.daily || []).slice().reverse().map(row => {
+    const dCls = row.pnl > 0 ? 'pos' : (row.pnl < 0 ? 'neg' : '');
+    const tRows = (row.trade_details || []).length
+      ? row.trade_details.map((tr, idx) => {
+          const tCls = tr.pnl >= 0 ? 'pos' : 'neg';
+          return `<tr><td>#${idx + 1}</td><td><b>${tr.strike}</b></td><td>${tr.entry_time} @ ${tr.entry_price}</td><td>${tr.exit_time} @ ${tr.exit_price}</td><td class="${tCls}">Rs.${tr.pnl}</td><td>${tr.reason}</td></tr>`;
+        }).join('')
+      : `<tr><td colspan="6" style="color:#9ca3af;">No completed trades</td></tr>`;
+
+    return `
+      <div class="day-card">
+        <div class="day-head">
+          <span>${row.date} &bull; Ref: ${row.ref_used} &bull; Exit: ${row.exit_reason}</span>
+          <span class="${dCls}">Day P&amp;L: Rs.${row.pnl} (Cum: Rs.${row.cum_pnl})</span>
+        </div>
+        <table>
+          <thead><tr><th>#</th><th>Strike</th><th>Entry</th><th>Exit</th><th>Trade P&amp;L</th><th>Reason</th></tr></thead>
+          <tbody>${tRows}</tbody>
+        </table>
+      </div>
+    `;
   }).join('');
 
   document.getElementById('bt_tables').innerHTML = `
-    <div style="font-size:12px; font-weight:700; color:#93c5fd; margin-bottom:6px;">Month-on-Month Summary</div>
+    <div style="font-size:12px; font-weight:700; color:#93c5fd; margin-bottom:6px;">Trading Days Calendar View</div>
+    <div class="cal-grid">${calHtml}</div>
+    <div style="font-size:12px; font-weight:700; color:#93c5fd; margin-bottom:6px;">Monthly Summary</div>
     <table style="margin-bottom:12px;"><thead><tr><th>Month</th><th>Month P&amp;L</th><th>Cum P&amp;L</th><th>W/L</th><th>Trades</th></tr></thead><tbody>${mRows}</tbody></table>
-    <div style="font-size:12px; font-weight:700; color:#93c5fd; margin-bottom:6px;">Day-by-Day Breakdown (Latest First)</div>
-    <table><thead><tr><th>Date</th><th>Result</th><th>Day P&amp;L</th><th>Cum P&amp;L</th><th>Ref &amp; Trades/Exit</th></tr></thead><tbody>${dRows}</tbody></table>
+    <div style="font-size:12px; font-weight:700; color:#93c5fd; margin-bottom:6px;">Day-by-Day Trade List (Strike, Entry, Exit &amp; Day P&amp;L)</div>
+    ${dayDetailsHtml}
   `;
 }
 async function refresh() {
@@ -296,34 +355,11 @@ async function refresh() {
       document.getElementById('target_profit').value = cfg.target_profit;
       document.getElementById('max_loss').value = cfg.max_loss;
       document.getElementById('bt_target').value = cfg.target_profit;
+      if (cfg.ce_instrument_key) document.getElementById('ce_instrument_key').value = cfg.ce_instrument_key;
+      if (cfg.pe_instrument_key) document.getElementById('pe_instrument_key').value = cfg.pe_instrument_key;
       _formInitialized = true;
     }
     document.getElementById('p_src').innerText = st.data_source || 'READY';
     const runPill = document.getElementById('p_run');
     runPill.innerText = st.running ? 'RUNNING' : (st.stopped_for_day ? 'DAY CLOSED' : 'STOPPED');
-    runPill.className = 'pill ' + (st.running ? 'on' : '');
-    const modePill = document.getElementById('p_mode');
-    modePill.innerText = cfg.mode;
-    modePill.className = 'pill ' + (cfg.mode === 'LIVE' ? 'live' : 'paper');
-    const pnlEl = document.getElementById('k_pnl');
-    pnlEl.innerText = 'Rs.' + Number(st.total_pnl || 0).toFixed(2);
-    pnlEl.className = 'val ' + ((st.total_pnl || 0) >= 0 ? 'pos' : 'neg');
-    document.getElementById('k_pnl_sub').innerText = st.stop_reason ? st.stop_reason : `Target Rs.${cfg.target_profit} | SL Rs.${cfg.max_loss}`;
-    const posEl = document.getElementById('k_pos');
-    posEl.innerText = st.position || 'NONE';
-    posEl.className = 'val ' + (st.position === 'CE' ? 'pos' : (st.position === 'PE' ? 'neg' : ''));
-    document.getElementById('k_entry').innerText = st.position ? `Entry @ ${Number(st.entry_price).toFixed(2)} (LTP ${Number(st.current_option_ltp).toFixed(2)})` : 'No active option leg';
-    document.getElementById('k_spot').innerText = Number(st.index_ltp || 0).toFixed(2);
-    document.getElementById('k_ref').innerText = `1m Ref: ${Number(cfg.ref_line || 0).toFixed(2)}`;
-    document.getElementById('k_strike').innerText = st.fixed_strike || '-';
-    document.getElementById('k_prev').innerText = `Prev Close: ${Number(cfg.prev_close || 0).toFixed(2)}`;
-    const q = (document.getElementById('log_filter').value || '').toLowerCase();
-    const filtered = (st.logs || []).filter(line => !q || line.toLowerCase().includes(q));
-    document.getElementById('logs').innerHTML = filtered.length ? filtered.map(x => `<div class="log-line">${x}</div>`).join('') : '<div style="color:#6b7280;">No logs yet.</div>';
-  } catch (e) {}
-}
-setInterval(refresh, 2000);
-refresh();
-</script>
-</body>
-</html>
+    runPill.className = 'pill 
