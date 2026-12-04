@@ -93,12 +93,9 @@ def validate_upstox_token(token):
         st["token_status"] = "EMPTY"
         st["token_user"] = ""
         return {"valid": False, "status": "EMPTY", "message": "Token empty"}
+    headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     try:
-        r = requests.get(
-            "https://api.upstox.com/v2/user/profile",
-            headers={"Authorization": f"Bearer {tok}", "Accept": "application/json"},
-            timeout=6,
-        )
+        r = requests.get("https://api.upstox.com/v2/user/profile", headers=headers, timeout=6)
         if r.status_code == 200:
             data = (r.json() or {}).get("data") or {}
             uname = data.get("user_name") or data.get("user_id") or "Verified"
@@ -106,10 +103,24 @@ def validate_upstox_token(token):
             st["token_user"] = str(uname)
             add_log(f"Upstox Token Verified: {uname}")
             return {"valid": True, "status": "VALID", "user": uname}
+
+        # Fallback check for Upstox Analytics (read-only market/historical) token
+        q = requests.get(
+            "https://api.upstox.com/v2/market-quote/ltp",
+            params={"instrument_key": "NSE_INDEX|Nifty 50"},
+            headers=headers,
+            timeout=6,
+        )
+        if q.status_code == 200:
+            st["token_status"] = "VALID"
+            st["token_user"] = "Analytics"
+            add_log("Upstox Analytics Token Verified (Read-Only Data)")
+            return {"valid": True, "status": "VALID", "user": "Analytics"}
+
         st["token_status"] = "INVALID"
         st["token_user"] = ""
-        add_log(f"Upstox Token Invalid (HTTP {r.status_code})")
-        return {"valid": False, "status": "INVALID", "message": f"HTTP {r.status_code}"}
+        add_log(f"Upstox Token Invalid (Profile HTTP {r.status_code}, Quote HTTP {q.status_code})")
+        return {"valid": False, "status": "INVALID", "message": f"HTTP {q.status_code}"}
     except Exception as e:
         st["token_status"] = "INVALID"
         st["token_user"] = ""
