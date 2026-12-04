@@ -1,240 +1,320 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Flip Algo Super Dashboard</title>
+<title>FlipCore Algo Terminal</title>
 <style>
   :root {
-    --bg: #070b14; --card: #111827; --card2: #0b1220; --border: #1f2937;
-    --text: #f9fafb; --muted: #9ca3af; --green: #16a34a;
-    --green-soft: rgba(22, 163, 74, 0.16); --red: #dc2626;
-    --red-soft: rgba(220, 38, 38, 0.16); --blue: #2563eb;
+    --bg: #060911; --surface: #0e1525; --surface2: #141e33; --border: #1e2d4a;
+    --text: #f8fafc; --muted: #94a3b8; --green: #16a34a; --green-bg: rgba(22,163,74,0.14);
+    --red: #dc2626; --red-bg: rgba(220,38,38,0.14); --blue: #2563eb;
   }
   * { box-sizing: border-box; }
-  body { margin: 0; padding: 12px; font-family: Arial, sans-serif; background: var(--bg); color: var(--text); }
-  .wrap { max-width: 960px; margin: 0 auto; }
-  .topbar {
-    display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap;
-    background: linear-gradient(135deg, #111827, #172554); border: 1px solid #1e3a8a;
-    border-radius: 14px; padding: 14px 16px; margin-bottom: 12px;
+  body { margin: 0; padding: 12px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
+  .app { max-width: 1020px; margin: 0 auto; }
+  .header {
+    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
+    background: linear-gradient(135deg, #0f172a, #172554); border: 1px solid #1d4ed8;
+    border-radius: 16px; padding: 14px 18px; margin-bottom: 12px;
   }
-  .brand h1 { margin: 0; font-size: 18px; }
-  .brand p { margin: 2px 0 0; font-size: 12px; color: #cbd5e1; }
-  .pill-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-  .pill { padding: 5px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1f2937; border: 1px solid #374151; }
-  .pill.live { background: var(--red-soft); border-color: #ef4444; color: #fca5a5; }
-  .pill.paper { background: rgba(37, 99, 235, 0.18); border-color: #3b82f6; color: #93c5fd; }
-  .pill.on { background: var(--green-soft); border-color: #22c55e; color: #86efac; }
-  .kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
-  @media (min-width: 680px) { .kpi-grid { grid-template-columns: repeat(4, 1fr); } }
-  .kpi { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
-  .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; }
-  .kpi .val { font-size: 20px; font-weight: 800; margin-top: 4px; }
-  .kpi .sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .header h1 { margin: 0; font-size: 19px; letter-spacing: 0.2px; }
+  .header p { margin: 3px 0 0; font-size: 12px; color: #cbd5e1; }
+  .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .badge { padding: 5px 11px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--surface2); border: 1px solid var(--border); }
+  .badge.live { background: var(--red-bg); border-color: #ef4444; color: #fca5a5; }
+  .badge.paper { background: rgba(37,99,235,0.18); border-color: #3b82f6; color: #93c5fd; }
+  .badge.running { background: var(--green-bg); border-color: #22c55e; color: #86efac; }
+  .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
+  @media (min-width: 720px) { .metrics { grid-template-columns: repeat(4, 1fr); } }
+  .metric { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 13px; }
+  .metric .k { font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 700; }
+  .metric .v { font-size: 21px; font-weight: 800; margin-top: 5px; }
+  .metric .d { font-size: 11px; color: var(--muted); margin-top: 4px; }
   .pos { color: #4ade80; }
   .neg { color: #f87171; }
-  .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
-  .card-hdr { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
-  .card-hdr h2 { margin: 0; font-size: 15px; }
-  .ctrl-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-  button { border: none; border-radius: 10px; padding: 11px 12px; font-weight: 700; font-size: 13px; cursor: pointer; color: #fff; }
-  .btn-start { background: var(--green); }
-  .btn-stop { background: var(--red); }
-  .btn-reset { background: #374151; }
-  .btn-save { background: var(--blue); width: 100%; margin-top: 12px; }
-  .btn-chip { background: #1f2937; border: 1px solid #374151; padding: 6px 10px; font-size: 11px; border-radius: 8px; }
-  .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  @media (min-width: 680px) { .form-grid { grid-template-columns: repeat(4, 1fr); } }
-  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-  input, select { width: 100%; padding: 9px 10px; border-radius: 9px; border: 1px solid #334155; background: var(--card2); color: var(--text); font-size: 13px; }
-  .chk-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: 12px; }
-  .chk-row input { width: auto; }
-  .sec-title { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 700; color: #93c5fd; margin: 14px 0 8px; text-transform: uppercase; }
-  .bt-box { display: grid; grid-template-columns: 1fr 1fr auto; gap: 8px; align-items: end; }
-  @media (max-width: 560px) { .bt-box { grid-template-columns: 1fr 1fr; } .bt-box button { grid-column: 1 / -1; } }
-  .bt-result { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: var(--card2); border: 1px solid #1e293b; font-size: 13px; }
-  .cal-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(115px, 1fr)); gap: 8px; margin-bottom: 12px; }
-  .cal-day { padding: 8px 10px; border-radius: 10px; border: 1px solid #1f2937; background: var(--card2); font-size: 11px; }
-  .cal-day.win { border-color: #16a34a; background: rgba(22, 163, 74, 0.12); }
-  .cal-day.loss { border-color: #dc2626; background: rgba(220, 38, 38, 0.12); }
-  .day-card { background: var(--card2); border: 1px solid #1e293b; border-radius: 10px; padding: 10px; margin-bottom: 10px; }
-  .day-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
-  .logs { background: #060911; border: 1px solid #1e293b; border-radius: 10px; padding: 10px; max-height: 220px; overflow-y: auto; font-family: monospace; font-size: 12px; }
-  .log-line { padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
-  .toast { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); background: #1d4ed8; color: #fff; padding: 8px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; display: none; z-index: 99; }
+  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 15px; margin-bottom: 12px; }
+  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  .panel-head h2 { margin: 0; font-size: 15px; }
+  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  button { border: none; border-radius: 10px; padding: 10px 12px; font-weight: 700; font-size: 13px; cursor: pointer; color: #fff; }
+  .btn-go { background: var(--green); }
+  .btn-halt { background: var(--red); }
+  .btn-clr { background: #334155; }
+  .btn-primary { background: var(--blue); width: 100%; margin-top: 12px; }
+  .btn-ghost { background: var(--surface2); border: 1px solid var(--border); padding: 7px 11px; font-size: 11px; border-radius: 9px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  @media (min-width: 720px) { .grid-4 { grid-template-columns: repeat(4, 1fr); } }
+  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
+  input, select { width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid #283858; background: var(--bg); color: var(--text); font-size: 13px; }
+  input[readonly] { color: #93c5fd; background: #0a101d; }
+  .token-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
+  .token-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  .token-wrap { position: relative; display: flex; align-items: center; }
+  .token-wrap input { padding-right: 44px; }
+  .eye-btn {
+    position: absolute; right: 6px; background: var(--surface2); border: 1px solid var(--border);
+    border-radius: 7px; padding: 5px 8px; font-size: 13px; line-height: 1;
+  }
+  .v-badge { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; border: 1px solid #334155; background: var(--surface2); color: #cbd5e1; }
+  .v-badge.valid { background: var(--green-bg); border-color: #22c55e; color: #4ade80; }
+  .v-badge.invalid { background: var(--red-bg); border-color: #ef4444; color: #f87171; }
+  .bt-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
+  @media (max-width: 580px) { .bt-row { grid-template-columns: 1fr 1fr; } .bt-row button { grid-column: 1 / -1; } }
+  .bt-summary { margin-top: 10px; padding: 11px 13px; border-radius: 11px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; }
+  .cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .cal-cell { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 11px; }
+  .cal-cell.win { border-color: #16a34a; background: rgba(22,163,74,0.12); }
+  .cal-cell.loss { border-color: #dc2626; background: rgba(220,38,38,0.12); }
+  .day-box { background: var(--bg); border: 1px solid var(--border); border-radius: 11px; padding: 10px; margin-bottom: 10px; }
+  .day-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { padding: 6px; border-bottom: 1px solid #1f2937; text-align: left; }
-  th { color: #9ca3af; border-bottom-color: #334155; }
+  th, td { padding: 6px; border-bottom: 1px solid #172238; text-align: left; }
+  th { color: var(--muted); }
+  .console { background: #05080f; border: 1px solid var(--border); border-radius: 11px; padding: 10px; max-height: 220px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 12px; }
+  .c-line { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #1d4ed8; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; display: none; z-index: 99; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <div class="topbar">
-    <div class="brand">
-      <h1>Flip Algo Super Dashboard</h1>
-      <p>CE / PE Reference Flip &bull; NIFTY / BANKNIFTY / SENSEX &bull; Auto Keys &amp; Trade Audit</p>
+<div class="app">
+  <div class="header">
+    <div>
+      <h1>FlipCore Algo Terminal</h1>
+      <p>1m Reference Flip &bull; NIFTY (65) / BANKNIFTY (30) / SENSEX (20) &bull; Auto Keys &amp; Daily Risk Lock</p>
     </div>
-    <div class="pill-row">
-      <span id="p_mode" class="pill paper">PAPER</span>
-      <span id="p_run" class="pill">STOPPED</span>
-      <span id="p_src" class="pill">READY</span>
-    </div>
-  </div>
-
-  <div class="kpi-grid">
-    <div class="kpi">
-      <div class="lbl">Total P&amp;L</div>
-      <div id="k_pnl" class="val pos">Rs.0.00</div>
-      <div id="k_pnl_sub" class="sub">Realized + Unrealized</div>
-    </div>
-    <div class="kpi">
-      <div class="lbl">Active Side</div>
-      <div id="k_pos" class="val">NONE</div>
-      <div id="k_entry" class="sub">Entry: -</div>
-    </div>
-    <div class="kpi">
-      <div class="lbl">Index Spot</div>
-      <div id="k_spot" class="val">-</div>
-      <div id="k_ref" class="sub">1m Ref Line: -</div>
-    </div>
-    <div class="kpi">
-      <div class="lbl">Fixed Strike</div>
-      <div id="k_strike" class="val">-</div>
-      <div id="k_prev" class="sub">Prev Close: -</div>
+    <div class="badges">
+      <span id="b_mode" class="badge paper">PAPER</span>
+      <span id="b_run" class="badge">STOPPED</span>
+      <span id="b_src" class="badge">READY</span>
     </div>
   </div>
 
-  <div class="card">
-    <div class="card-hdr">
-      <h2>Engine Controls</h2>
-      <div class="pill-row">
-        <button class="btn-chip" onclick="syncNow()">PULL PREV CLOSE &amp; 1M REF</button>
-        <button class="btn-chip" onclick="pullKeysNow()">AUTO-PULL CE/PE KEYS</button>
-        <button class="btn-chip" onclick="preset('nifty500')">NIFTY Rs.500</button>
-        <button class="btn-chip" onclick="preset('sensex')">SENSEX</button>
+  <div class="metrics">
+    <div class="metric">
+      <div class="k">Day P&amp;L</div>
+      <div id="m_pnl" class="v pos">Rs.0.00</div>
+      <div id="m_pnl_sub" class="d">Target Rs.500 | SL Rs.-2000</div>
+    </div>
+    <div class="metric">
+      <div class="k">Active Position</div>
+      <div id="m_pos" class="v">NONE</div>
+      <div id="m_ent" class="d">Waiting for next candle OPEN</div>
+    </div>
+    <div class="metric">
+      <div class="k">Index Spot</div>
+      <div id="m_spot" class="v">25596.30</div>
+      <div id="m_ref" class="d">1m Ref: 25596.30</div>
+    </div>
+    <div class="metric">
+      <div class="k">ATM Strike</div>
+      <div id="m_strike" class="v">25650</div>
+      <div id="m_prev" class="d">Prev Close: 25648.45</div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Execution Controls</h2>
+      <div class="badges">
+        <button class="btn-ghost" onclick="syncNow()">SYNC MARKET</button>
+        <button class="btn-ghost" onclick="pullKeys()">AUTO CE/PE KEYS</button>
+        <button class="btn-ghost" onclick="setSensex()">SENSEX</button>
       </div>
     </div>
-    <div class="ctrl-bar">
-      <button class="btn-start" onclick="ctrl('start')">START</button>
-      <button class="btn-stop" onclick="ctrl('stop')">STOP &amp; EXIT</button>
-      <button class="btn-reset" onclick="ctrl('reset')">RESET DAY</button>
+    <div class="actions">
+      <button class="btn-go" onclick="ctrl('start')">START ALGO</button>
+      <button class="btn-halt" onclick="ctrl('stop')">STOP &amp; EXIT</button>
+      <button class="btn-clr" onclick="ctrl('reset')">RESET DAY</button>
     </div>
   </div>
 
-  <div class="card">
-    <div class="card-hdr"><h2>Strategy, Risk &amp; Schedule</h2></div>
-    <div class="form-grid">
-      <div><label>Mode</label><select id="mode" onchange="syncModePill()"><option value="PAPER">PAPER</option><option value="LIVE">LIVE (Upstox)</option></select></div>
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Strategy &amp; Risk Parameters</h2>
+      <span id="qty_pill" class="badge paper">Lot Size: 65 &bull; Qty: 65</span>
+    </div>
+    <div class="grid-4">
+      <div><label>Mode</label><select id="mode" onchange="syncModeBadge()"><option value="PAPER">PAPER</option><option value="LIVE">LIVE (Upstox)</option></select></div>
       <div>
         <label>Index</label>
-        <select id="index" onchange="syncNow()">
+        <select id="index" onchange="onIndexChange()">
           <option value="NIFTY">NIFTY</option>
           <option value="BANKNIFTY">BANKNIFTY</option>
           <option value="SENSEX">SENSEX</option>
         </select>
       </div>
-      <div><label>Timeframe</label><select id="timeframe_min"><option value="1">1 Min</option><option value="3">3 Min</option><option value="5">5 Min</option><option value="15">15 Min</option></select></div>
-      <div><label>Lots</label><input id="lots" type="number" min="1" value="1"></div>
-      <div><label>Prev Day Close (Auto)</label><input id="prev_close" type="number" step="0.05" value="25648.45" onchange="pullKeysNow()"></div>
-      <div><label>Reference Line (Today 1m Close)</label><input id="ref_line" type="number" step="0.05" value="25596.3"></div>
-      <div><label>Overall Target (Rs.)</label><input id="target_profit" type="number" step="50" value="500" onchange="syncBtLimits()"></div>
+      <div><label>Lots</label><input id="lots" type="number" min="1" value="1" oninput="updateLotQtyUI()"></div>
+      <div><label>Lot Size (Auto)</label><input id="lot_size_view" type="text" value="65" readonly></div>
+      <div><label>Prev Day Close</label><input id="prev_close" type="number" step="0.05" value="25648.45" onchange="pullKeys()"></div>
+      <div><label>Reference Line (1m)</label><input id="ref_line" type="number" step="0.05" value="25596.3"></div>
+      <div><label>Overall Target (Rs.)</label><input id="target_profit" type="number" step="50" value="500" onchange="syncBtTgt()"></div>
       <div><label>Overall Max Loss (Rs.)</label><input id="max_loss" type="number" step="50" value="-2000"></div>
     </div>
-    <div class="chk-row">
-      <input id="auto_ref" type="checkbox" checked>
-      <label for="auto_ref" style="margin:0;">Auto Reference from 1st candle close</label>
+
+    <div class="token-box">
+      <div class="token-top">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <span style="font-size:12px; font-weight:800; color:#93c5fd;">UPSTOX BROKER ACCESS &amp; OPTION KEYS</span>
+          <span id="token_badge" class="v-badge">Unverified</span>
+        </div>
+        <div class="badges">
+          <button class="btn-ghost" onclick="verifyToken()">VERIFY TOKEN ✓</button>
+          <button class="btn-ghost" onclick="pullKeys()">FETCH CE/PE KEYS</button>
+        </div>
+      </div>
+      <div class="grid-4">
+        <div style="grid-column: span 2;">
+          <label>Upstox Access Token</label>
+          <div class="token-wrap">
+            <input id="upstox_access_token" type="password" placeholder="Paste Upstox Bearer Token" oninput="onTokenInput()">
+            <button type="button" class="eye-btn" onclick="toggleTokenVis()" title="Show / Hide Token">👁️</button>
+          </div>
+        </div>
+        <div><label>CE Instrument Key</label><input id="ce_instrument_key" type="text" placeholder="Auto CE key"></div>
+        <div><label>PE Instrument Key</label><input id="pe_instrument_key" type="text" placeholder="Auto PE key"></div>
+      </div>
     </div>
-    <div class="sec-title">
-      <span>Upstox Live Broker Keys (Auto-Pulled by Strike &amp; Expiry)</span>
-      <button class="btn-chip" onclick="pullKeysNow()">FETCH KEYS NOW</button>
-    </div>
-    <div class="form-grid">
-      <div style="grid-column: span 2;"><label>Upstox Access Token</label><input id="upstox_access_token" type="password" placeholder="Paste Bearer token &amp; click FETCH KEYS NOW" onchange="pullKeysNow()"></div>
-      <div><label>CE Instrument Key (Auto)</label><input id="ce_instrument_key" type="text" placeholder="Auto-filled CE key"></div>
-      <div><label>PE Instrument Key (Auto)</label><input id="pe_instrument_key" type="text" placeholder="Auto-filled PE key"></div>
-    </div>
-    <button class="btn-save" onclick="saveCfg()">SAVE &amp; APPLY SETTINGS</button>
+
+    <button class="btn-primary" onclick="saveCfg()">SAVE &amp; APPLY CONFIGURATION</button>
   </div>
 
-  <div class="card">
-    <div class="card-hdr"><h2>Historical Strategy Backtest (Calendar, Monthly &amp; Trade-by-Trade)</h2></div>
-    <div class="bt-box">
+  <div class="panel">
+    <div class="panel-head"><h2>Backtest Engine (Calendar, Monthly &amp; Day-wise Trades)</h2></div>
+    <div class="bt-row">
       <div><label>Trading Days</label><input id="bt_days" type="number" min="1" max="60" value="5"></div>
-      <div><label>Target (Rs. - Synced)</label><input id="bt_target" type="number" step="50" value="500"></div>
-      <button class="btn-save" style="margin:0;" onclick="runBt()">RUN BACKTEST</button>
+      <div><label>Daily Target (Rs.)</label><input id="bt_target" type="number" step="50" value="500"></div>
+      <button class="btn-primary" style="margin:0;" onclick="runBt()">RUN BACKTEST</button>
     </div>
-    <div class="chk-row">
-      <input id="bt_day_1m_ref" type="checkbox" checked>
-      <label for="bt_day_1m_ref" style="margin:0;">Use each day's 09:15 candle close as Reference Line &amp; enter at next candle OPEN</label>
+    <div style="margin-top:8px; font-size:12px; color:#cbd5e1;">
+      <label style="display:inline-flex; align-items:center; gap:7px; cursor:pointer; color:#e2e8f0;">
+        <input id="bt_day_1m_ref" type="checkbox" checked style="width:auto;">
+        Use each day's 09:15 candle close as Reference Line &amp; enter at next candle OPEN
+      </label>
     </div>
-    <div id="bt_res" class="bt-result">Select NIFTY, BANKNIFTY, or SENSEX and tap RUN BACKTEST.</div>
-    <div id="bt_tables" style="margin-top:10px; overflow-x:auto;"></div>
+    <div id="bt_summary" class="bt-summary">Configure index &amp; target, then click RUN BACKTEST.</div>
+    <div id="bt_details" style="margin-top:10px; overflow-x:auto;"></div>
   </div>
 
-  <div class="card">
-    <div class="card-hdr">
-      <h2>Live Execution Logs</h2>
-      <input id="log_filter" type="text" placeholder="Filter logs..." style="max-width:200px; padding:6px 10px; font-size:12px;">
+  <div class="panel">
+    <div class="panel-head">
+      <h2>Live Order &amp; Execution Console</h2>
+      <input id="log_q" type="text" placeholder="Search logs..." style="max-width:200px; padding:6px 10px; font-size:12px;">
     </div>
-    <div id="logs" class="logs"></div>
+    <div id="console" class="console"></div>
   </div>
 </div>
 
 <div id="toast" class="toast"></div>
 
 <script>
-let _formInitialized = false;
+let _init = false;
+let _verifyTimer = null;
+let _lotMap = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
 
-function showToast(msg) {
-  const t = document.getElementById('toast');
-  t.innerText = msg;
-  t.style.display = 'block';
-  clearTimeout(window._tt);
-  window._tt = setTimeout(() => { t.style.display = 'none'; }, 2400);
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.innerText = msg;
+  el.style.display = 'block';
+  clearTimeout(window._t);
+  window._t = setTimeout(() => { el.style.display = 'none'; }, 2400);
 }
-function syncModePill() {
+function updateLotQtyUI() {
+  const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
+  const lotSz = Number(_lotMap[idx] || 65);
+  const lots = Math.max(1, parseInt(document.getElementById('lots').value || '1', 10) || 1);
+  document.getElementById('lot_size_view').value = String(lotSz);
+  document.getElementById('qty_pill').innerText = `Lot Size: ${lotSz} • Qty: ${lots * lotSz}`;
+}
+function onIndexChange() {
+  updateLotQtyUI();
+  syncNow();
+}
+function toggleTokenVis() {
+  const inp = document.getElementById('upstox_access_token');
+  inp.type = (inp.type === 'password') ? 'text' : 'password';
+}
+function setTokenBadge(status, user='') {
+  const b = document.getElementById('token_badge');
+  b.className = 'v-badge';
+  if (status === 'VALID') {
+    b.classList.add('valid');
+    b.innerText = '✓ Valid Token' + (user ? ` (${user})` : '');
+  } else if (status === 'INVALID') {
+    b.classList.add('invalid');
+    b.innerText = '✕ Invalid Token';
+  } else {
+    b.innerText = 'Unverified';
+  }
+}
+function onTokenInput() {
+  clearTimeout(_verifyTimer);
+  const val = document.getElementById('upstox_access_token').value.trim();
+  if (!val) {
+    setTokenBadge('EMPTY');
+    return;
+  }
+  _verifyTimer = setTimeout(() => { verifyToken(true); }, 700);
+}
+async function verifyToken(silent=false) {
+  const tok = document.getElementById('upstox_access_token').value.trim();
+  if (!tok) {
+    setTokenBadge('EMPTY');
+    if (!silent) toast('Enter Upstox token first');
+    return;
+  }
+  const r = await fetch('/api/verify-token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ upstox_access_token: tok })
+  });
+  const d = await r.json();
+  setTokenBadge(d.status, d.user || '');
+  if (d.lot_size) {
+    const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
+    _lotMap[idx] = Number(d.lot_size);
+    updateLotQtyUI();
+  }
+  if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
+  if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
+  if (!silent) toast(d.valid ? 'Token verified ✓' : 'Token invalid ✕');
+}
+function syncModeBadge() {
   const m = document.getElementById('mode').value;
-  const el = document.getElementById('p_mode');
+  const el = document.getElementById('b_mode');
   el.innerText = m;
-  el.className = 'pill ' + (m === 'LIVE' ? 'live' : 'paper');
+  el.className = 'badge ' + (m === 'LIVE' ? 'live' : 'paper');
 }
-function syncBtLimits() {
+function syncBtTgt() {
   document.getElementById('bt_target').value = document.getElementById('target_profit').value || '500';
 }
-function preset(name) {
-  if (name === 'nifty500') {
-    document.getElementById('index').value = 'NIFTY';
-    document.getElementById('target_profit').value = '500';
-    document.getElementById('bt_target').value = '500';
-    syncNow();
-  } else if (name === 'sensex') {
-    document.getElementById('index').value = 'SENSEX';
-    syncNow();
-  }
-  showToast('Preset applied');
+function setSensex() {
+  document.getElementById('index').value = 'SENSEX';
+  onIndexChange();
 }
-async function pullKeysNow() {
+async function pullKeys() {
+  const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
   const r = await fetch('/api/resolve-keys', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      index: document.getElementById('index').value,
+      index: idx,
       prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
       upstox_access_token: document.getElementById('upstox_access_token').value
     })
   });
   const d = await r.json();
+  if (d.lot_size) {
+    _lotMap[idx] = Number(d.lot_size);
+    updateLotQtyUI();
+  }
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  if (d.ok) {
-    showToast(`Auto Keys (${d.expiry}): ${d.ce_symbol || d.ce_instrument_key}`);
-  } else if (d.error) {
-    showToast(d.error);
-  }
+  toast(d.ok ? `Keys & Lot(${d.lot_size}) loaded (${d.expiry})` : (d.error || 'Key lookup done'));
 }
 async function syncNow() {
-  const idx = document.getElementById('index').value;
+  const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
   const r = await fetch('/api/sync-market', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -244,53 +324,68 @@ async function syncNow() {
     })
   });
   const d = await r.json();
+  if (d.lot_size) {
+    _lotMap[idx] = Number(d.lot_size);
+    updateLotQtyUI();
+  }
   if (d.prev_close !== undefined) document.getElementById('prev_close').value = d.prev_close;
   if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  showToast(`${idx}: Sync started`);
-  refresh();
+  toast(`${idx} synced (Lot: ${d.lot_size || _lotMap[idx]})`);
+  pollStatus();
 }
 async function saveCfg() {
-  syncBtLimits();
-  const body = {
+  syncBtTgt();
+  const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
+  const payload = {
     mode: document.getElementById('mode').value,
-    index: document.getElementById('index').value,
-    timeframe_min: parseInt(document.getElementById('timeframe_min').value || '1'),
+    index: idx,
     lots: parseInt(document.getElementById('lots').value || '1'),
     prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
     ref_line: parseFloat(document.getElementById('ref_line').value || '25596.3'),
     target_profit: parseFloat(document.getElementById('target_profit').value || '500'),
     max_loss: parseFloat(document.getElementById('max_loss').value || '-2000'),
-    upstox_access_token: document.getElementById('upstox_access_token').value,
-    ce_instrument_key: document.getElementById('ce_instrument_key').value,
-    pe_instrument_key: document.getElementById('pe_instrument_key').value
+    upstox_access_token: document.getElementById('upstox_access_token').value.trim(),
+    ce_instrument_key: document.getElementById('ce_instrument_key').value.trim(),
+    pe_instrument_key: document.getElementById('pe_instrument_key').value.trim()
   };
-  const r = await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const r = await fetch('/api/config', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
   const d = await r.json();
+  if (d.lot_size) {
+    _lotMap[idx] = Number(d.lot_size);
+    updateLotQtyUI();
+  }
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  showToast('Settings saved');
-  refresh();
+  if (d.token_status) setTokenBadge(d.token_status);
+  toast('Configuration saved');
+  pollStatus();
 }
 async function ctrl(cmd) {
-  await fetch('/api/control/' + cmd, { method: 'POST' });
-  const runPill = document.getElementById('p_run');
+  const r = await fetch('/api/control/' + cmd, { method: 'POST' });
+  const d = await r.json();
+  const runEl = document.getElementById('b_run');
   if (cmd === 'start') {
-    runPill.innerText = 'RUNNING';
-    runPill.className = 'pill on';
+    runEl.innerText = 'RUNNING';
+    runEl.className = 'badge running';
   } else if (cmd === 'stop') {
-    runPill.innerText = 'STOPPED';
-    runPill.className = 'pill';
+    runEl.innerText = 'STOPPED';
+    runEl.className = 'badge';
   }
-  showToast('Action: ' + cmd.toUpperCase());
-  refresh();
+  toast(cmd.toUpperCase() + ' executed');
+  if (d.state) renderState(d.state, d.config || null);
+  pollStatus();
 }
 async function runBt() {
-  const tgtVal = parseFloat(document.getElementById('bt_target').value || document.getElementById('target_profit').value || '500');
-  const mlVal = parseFloat(document.getElementById('max_loss').value || '-2000');
-  document.getElementById('bt_res').innerHTML = 'Running backtest across historical candles &amp; building trade log...';
-  const res = await fetch('/api/backtest', {
+  const tgt = parseFloat(document.getElementById('bt_target').value || document.getElementById('target_profit').value || '500');
+  const ml = parseFloat(document.getElementById('max_loss').value || '-2000');
+  document.getElementById('bt_summary').innerHTML = 'Calculating historical backtest &amp; day-wise trades...';
+  const r = await fetch('/api/backtest', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -298,74 +393,105 @@ async function runBt() {
       lots: parseInt(document.getElementById('lots').value || '1'),
       prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
       ref_line: parseFloat(document.getElementById('ref_line').value || '25596.3'),
-      target_profit: tgtVal,
-      max_loss: mlVal,
+      target_profit: tgt,
+      max_loss: ml,
       days: parseInt(document.getElementById('bt_days').value || '5'),
       use_day_first_candle_ref: document.getElementById('bt_day_1m_ref').checked
     })
   });
-  const d = await res.json();
-  const ovCls = d.overall_pnl >= 0 ? 'pos' : 'neg';
-  document.getElementById('bt_res').innerHTML =
-    `<b>${d.index}</b> (${d.data_source}) &bull; Tgt: Rs.${tgtVal} | SL: Rs.${mlVal} &bull; Overall P&amp;L: <span class="${ovCls}">Rs.${d.overall_pnl}</span> &bull; Profit Days: <b class="pos">${d.win_days}</b> &bull; Loss Days: <b class="neg">${d.loss_days}</b> / ${d.total_days} Days`;
+  const d = await r.json();
+  const oCls = d.overall_pnl >= 0 ? 'pos' : 'neg';
+  document.getElementById('bt_summary').innerHTML =
+    `<b>${d.index}</b> (Lot ${d.lot_size}, Qty ${d.qty}, ${d.data_source}) &bull; Tgt: Rs.${tgt} | SL: Rs.${ml} &bull; Overall P&amp;L: <b class="${oCls}">Rs.${d.overall_pnl}</b> &bull; Win: <b class="pos">${d.win_days}</b> | Loss: <b class="neg">${d.loss_days}</b> / ${d.total_days} Days`;
 
-  const calHtml = (d.daily || []).map(row => {
+  const cal = (d.daily || []).map(row => {
     const cls = row.pnl > 0 ? 'win' : (row.pnl < 0 ? 'loss' : '');
     const pCls = row.pnl > 0 ? 'pos' : (row.pnl < 0 ? 'neg' : '');
-    return `<div class="cal-day ${cls}"><div><b>${row.date}</b></div><div class="${pCls}" style="font-weight:800; margin-top:2px;">Rs.${row.pnl}</div><div style="color:#9ca3af;">${row.trades}T &bull; ${row.exit_reason}</div></div>`;
+    return `<div class="cal-cell ${cls}"><div><b>${row.date}</b></div><div class="${pCls}" style="font-weight:800;margin-top:2px;">Rs.${row.pnl}</div><div style="color:#94a3b8;">${row.trades}T &bull; ${row.exit_reason}</div></div>`;
   }).join('');
 
   const mRows = (d.monthly || []).map(m =>
     `<tr><td><b>${m.month}</b></td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">Rs.${m.pnl}</td><td class="${m.cum_pnl >= 0 ? 'pos' : 'neg'}">Rs.${m.cum_pnl}</td><td>${m.win_days}W / ${m.loss_days}L</td><td>${m.trades}</td></tr>`
   ).join('');
 
-  const dayDetailsHtml = (d.daily || []).slice().reverse().map(row => {
-    const dCls = row.pnl > 0 ? 'pos' : (row.pnl < 0 ? 'neg' : '');
-    const tRows = (row.trade_details || []).length
-      ? row.trade_details.map((tr, idx) => {
+  const dayCards = (d.daily || []).slice().reverse().map(row => {
+    const pCls = row.pnl > 0 ? 'pos' : (row.pnl < 0 ? 'neg' : '');
+    const trs = (row.trade_details || []).length
+      ? row.trade_details.map((tr, i) => {
           const tCls = tr.pnl >= 0 ? 'pos' : 'neg';
-          return `<tr><td>#${idx + 1}</td><td><b>${tr.strike}</b></td><td>${tr.entry_time} @ ${tr.entry_price}</td><td>${tr.exit_time} @ ${tr.exit_price}</td><td class="${tCls}">Rs.${tr.pnl}</td><td>${tr.reason}</td></tr>`;
+          return `<tr><td>${i+1}</td><td><b>${tr.strike}</b></td><td>${tr.entry_time} @ ${tr.entry_price}</td><td>${tr.exit_time} @ ${tr.exit_price}</td><td class="${tCls}">Rs.${tr.pnl}</td><td>${tr.reason}</td></tr>`;
         }).join('')
-      : `<tr><td colspan="6" style="color:#9ca3af;">No completed trades</td></tr>`;
-
-    return `
-      <div class="day-card">
-        <div class="day-head">
-          <span>${row.date} &bull; Ref: ${row.ref_used} &bull; Exit: ${row.exit_reason}</span>
-          <span class="${dCls}">Day P&amp;L: Rs.${row.pnl} (Cum: Rs.${row.cum_pnl})</span>
-        </div>
-        <table>
-          <thead><tr><th>#</th><th>Strike</th><th>Entry</th><th>Exit</th><th>Trade P&amp;L</th><th>Reason</th></tr></thead>
-          <tbody>${tRows}</tbody>
-        </table>
-      </div>
-    `;
+      : `<tr><td colspan="6" style="color:#94a3b8;">No closed trades</td></tr>`;
+    return `<div class="day-box"><div class="day-title"><span>${row.date} &bull; Ref: ${row.ref_used} &bull; ${row.exit_reason}</span><span class="${pCls}">Day P&amp;L: Rs.${row.pnl} (Cum: Rs.${row.cum_pnl})</span></div><table><thead><tr><th>#</th><th>Strike</th><th>Entry</th><th>Exit</th><th>P&amp;L</th><th>Exit Reason</th></tr></thead><tbody>${trs}</tbody></table></div>`;
   }).join('');
 
-  document.getElementById('bt_tables').innerHTML = `
-    <div style="font-size:12px; font-weight:700; color:#93c5fd; margin-bottom:6px;">Trading Days Calendar View</div>
-    <div class="cal-grid">${calHtml}</div>
-    <div style="font-size:12px; font-weight:700; color:#93c5fd; margin-bottom:6px;">Monthly Summary</div>
+  document.getElementById('bt_details').innerHTML = `
+    <div style="font-size:12px;font-weight:700;color:#93c5fd;margin-bottom:6px;">Trading Days Calendar</div>
+    <div class="cal">${cal}</div>
+    <div style="font-size:12px;font-weight:700;color:#93c5fd;margin-bottom:6px;">Monthly Summary</div>
     <table style="margin-bottom:12px;"><thead><tr><th>Month</th><th>Month P&amp;L</th><th>Cum P&amp;L</th><th>W/L</th><th>Trades</th></tr></thead><tbody>${mRows}</tbody></table>
-    <div style="font-size:12px; font-weight:700; color:#93c5fd; margin-bottom:6px;">Day-by-Day Trade List (Strike, Entry, Exit &amp; Day P&amp;L)</div>
-    ${dayDetailsHtml}
+    <div style="font-size:12px;font-weight:700;color:#93c5fd;margin-bottom:6px;">Day-by-Day Trade Breakdown</div>
+    ${dayCards}
   `;
 }
-async function refresh() {
+function renderState(st, cfg, lotSizes) {
+  if (lotSizes) {
+    _lotMap = Object.assign(_lotMap, lotSizes);
+  }
+  if (cfg && !_init) {
+    document.getElementById('mode').value = cfg.mode || 'PAPER';
+    document.getElementById('index').value = cfg.index || 'NIFTY';
+    document.getElementById('lots').value = cfg.lots || 1;
+    document.getElementById('prev_close').value = cfg.prev_close;
+    document.getElementById('ref_line').value = cfg.ref_line;
+    document.getElementById('target_profit').value = cfg.target_profit;
+    document.getElementById('max_loss').value = cfg.max_loss;
+    document.getElementById('bt_target').value = cfg.target_profit;
+    if (cfg.ce_instrument_key) document.getElementById('ce_instrument_key').value = cfg.ce_instrument_key;
+    if (cfg.pe_instrument_key) document.getElementById('pe_instrument_key').value = cfg.pe_instrument_key;
+    _init = true;
+  }
+  if (cfg) {
+    const idxNow = (cfg.index || 'NIFTY').toUpperCase();
+    if (cfg.lot_size) _lotMap[idxNow] = Number(cfg.lot_size);
+    updateLotQtyUI();
+    syncModeBadge();
+    document.getElementById('m_ref').innerText = `1m Ref: ${Number(cfg.ref_line || 0).toFixed(2)}`;
+    document.getElementById('m_prev').innerText = `Prev Close: ${Number(cfg.prev_close || 0).toFixed(2)}`;
+  }
+  document.getElementById('b_src').innerText = st.data_source || 'READY';
+  const runEl = document.getElementById('b_run');
+  runEl.innerText = st.running ? 'RUNNING' : (st.stopped_for_day ? 'DAY CLOSED' : 'STOPPED');
+  runEl.className = 'badge ' + (st.running ? 'running' : '');
+
+  const pnl = Number(st.total_pnl || 0);
+  const pnlEl = document.getElementById('m_pnl');
+  pnlEl.innerText = 'Rs.' + pnl.toFixed(2);
+  pnlEl.className = 'v ' + (pnl >= 0 ? 'pos' : 'neg');
+  document.getElementById('m_pnl_sub').innerText = st.stop_reason ? st.stop_reason : `Target Rs.${cfg ? cfg.target_profit : 500} | SL Rs.${cfg ? cfg.max_loss : -2000}`;
+
+  const posEl = document.getElementById('m_pos');
+  posEl.innerText = st.position || 'NONE';
+  posEl.className = 'v ' + (st.position === 'CE' ? 'pos' : (st.position === 'PE' ? 'neg' : ''));
+  document.getElementById('m_ent').innerText = st.position ? `Entry @ ${Number(st.entry_price).toFixed(2)} | LTP ${Number(st.current_option_ltp).toFixed(2)}` : (st.pending_side ? `Next Open -> ${st.pending_side}` : 'No active leg');
+
+  document.getElementById('m_spot').innerText = Number(st.index_ltp || 0).toFixed(2);
+  document.getElementById('m_strike').innerText = st.fixed_strike || '-';
+  if (st.token_status) setTokenBadge(st.token_status, st.token_user || '');
+
+  const q = (document.getElementById('log_q').value || '').toLowerCase();
+  const lines = (st.logs || []).filter(l => !q || l.toLowerCase().includes(q));
+  document.getElementById('console').innerHTML = lines.length ? lines.map(l => `<div class="c-line">${l}</div>`).join('') : '<div style="color:#64748b;">Ready...</div>';
+}
+async function pollStatus() {
   try {
     const r = await fetch('/api/status');
     const d = await r.json();
-    const st = d.state, cfg = d.config;
-    if (!_formInitialized) {
-      document.getElementById('index').value = cfg.index || 'NIFTY';
-      document.getElementById('prev_close').value = cfg.prev_close;
-      document.getElementById('ref_line').value = cfg.ref_line;
-      document.getElementById('target_profit').value = cfg.target_profit;
-      document.getElementById('max_loss').value = cfg.max_loss;
-      document.getElementById('bt_target').value = cfg.target_profit;
-      if (cfg.ce_instrument_key) document.getElementById('ce_instrument_key').value = cfg.ce_instrument_key;
-      if (cfg.pe_instrument_key) document.getElementById('pe_instrument_key').value = cfg.pe_instrument_key;
-      _formInitialized = true;
-    }
-    const srcTxt = st.data_source || 'READY';
-    document.ge
+    renderState(d.state, d.config, d.lot_sizes);
+  } catch (e) {}
+}
+setInterval(pollStatus, 2000);
+pollStatus();
+</script>
+</body>
+</html>
