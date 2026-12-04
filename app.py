@@ -30,10 +30,11 @@ st = {
     "fixed_strike": 25650, "position": None, "entry_price": 0.0,
     "current_option_ltp": 0.0, "index_ltp": 25596.3,
     "realized_pnl": 0.0, "unrealized_pnl": 0.0, "total_pnl": 0.0,
-    "data_source": "INIT", "ce_symbol": "", "pe_symbol": "", "logs": []
+    "data_source": "READY", "ce_symbol": "", "pe_symbol": "", "logs": []
 }
 
 _inst_cache = {}
+_sync_lock = threading.Lock()
 
 def ist_now():
     return datetime.utcnow() + timedelta(hours=5, minutes=30)
@@ -57,7 +58,7 @@ def _load_instruments(idx):
     cached = _inst_cache.get(url)
     if cached and (time.time() - cached["ts"]) < 3600:
         return cached["rows"]
-    resp = requests.get(url, timeout=15)
+    resp = requests.get(url, timeout=8)
     resp.raise_for_status()
     raw = gzip.decompress(resp.content).decode("utf-8", errors="ignore")
     rows = list(csv.DictReader(io.StringIO(raw)))
@@ -165,7 +166,7 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
     else:
         url = f"https://api.upstox.com/v2/historical-candle/{enc_key}/{interval}minute/{to_d}/{from_d}"
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
-    r = requests.get(url, headers=headers, timeout=10)
+    r = requests.get(url, headers=headers, timeout=6)
     r.raise_for_status()
     candles = (((r.json() or {}).get("data") or {}).get("candles")) or []
     return _parse_upstox_candles(candles)
@@ -174,7 +175,7 @@ def get_yahoo_candles(idx, interval="1m", rng="5d"):
     idx = norm_idx(idx)
     sym = YAHOO_SYMS[idx]
     u = f"https://query1.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}"
-    r = requests.get(u, params={"interval": interval, "range": rng}, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+    r = requests.get(u, params={"interval": interval, "range": rng}, headers={"User-Agent": "Mozilla/5.0"}, timeout=6)
     r.raise_for_status()
     res = ((r.json().get("chart") or {}).get("result") or [])
     if not res:
@@ -195,67 +196,75 @@ def sync_ref(idx):
     cfg["lot_size"] = LOT_SIZES[idx]
     pc = None
     ref_v = None
-    src = "MARKET_FEED"
+    src = st.get("data_source") or "READY"
 
-    try:
-        idx_key = UPSTOX_IDX_KEYS.get(idx, "")
-        if cfg.get("upstox_access_token") and idx_key:
-            u_1d = fetch_upstox_historical(idx_key, unit="days", days=10)
-            today_s = ist_now().strftime("%Y-%m-%d")
-            past = [x for x in u_1d if x["date"] < today_s]
-            if past:
-                pc = past[-1]["close"]
-            u_1m = fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=5)
-            tm1 = [x for x in u_1m if x["date"] == today_s]
-            if not tm1 and u_1m:
-                tm1 = [x for x in u_1m if x["date"] == u_1m[-1]["date"]]
-            if tm1:
-                o915 = [x for x in tm1 if x["time"] == "09:15"]
-                ref_v = o915[0]["close"] if o915 else tm1[0]["close"]
-            if pc is not None or ref_v is not None:
-                src = "UPSTOX_API"
-    except Exception as e:
-        add_log(f"Upstox sync note ({e}), using Yahoo")
-
-    if pc is None or ref_v is None:
+    with _sync_lock:
         try:
-            d1 = get_yahoo_candles(idx, "1d", "10d")
-            today_s = ist_now().strftime("%Y-%m-%d")
-            past = [x for x in d1 if x["date"] < today_s]
-            if pc is None and past:
-                pc = past[-1]["close"]
-            m1 = get_yahoo_candles(idx, "1m", "5d")
-            tm1 = [x for x in m1 if x["date"] == today_s]
-            if not tm1 and m1:
-                tm1 = [x for x in m1 if x["date"] == m1[-1]["date"]]
-            if ref_v is None and tm1:
-                o915 = [x for x in tm1 if x["time"] == "09:15"]
-                ref_v = o915[0]["close"] if o915 else tm1[0]["close"]
-            if pc is not None or ref_v is not None:
-                src = "YAHOO_FEED"
+            idx_key = UPSTOX_IDX_KEYS.get(idx, "")
+            if cfg.get("upstox_access_token") and idx_key:
+                u_1d = fetch_upstox_historical(idx_key, unit="days", days=10)
+                today_s = ist_now().strftime("%Y-%m-%d")
+                past = [x for x in u_1d if x["date"] < today_s]
+                if past:
+                    pc = past[-1]["close"]
+                u_1m = fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=5)
+                tm1 = [x for x in u_1m if x["date"] == today_s]
+                if not tm1 and u_1m:
+                    tm1 = [x for x in u_1m if x["date"] == u_1m[-1]["date"]]
+                if tm1:
+                    o915 = [x for x in tm1 if x["time"] == "09:15"]
+                    ref_v = o915[0]["close"] if o915 else tm1[0]["close"]
+                if pc is not None or ref_v is not None:
+                    src = "UPSTOX_API"
         except Exception as e:
-            src = "FALLBACK"
-            add_log(f"{idx} Sync fallback ({e})")
+            add_log(f"Upstox sync note ({e}), trying Yahoo")
 
-    if pc is not None:
-        cfg["prev_close"] = float(pc)
-        st["fixed_strike"] = get_strike(cfg["prev_close"], idx)
-    if ref_v is not None:
-        cfg["ref_line"] = float(ref_v)
-        st["index_ltp"] = float(ref_v)
-    st["data_source"] = src
+        if pc is None or ref_v is None:
+            try:
+                d1 = get_yahoo_candles(idx, "1d", "10d")
+                today_s = ist_now().strftime("%Y-%m-%d")
+                past = [x for x in d1 if x["date"] < today_s]
+                if pc is None and past:
+                    pc = past[-1]["close"]
+                m1 = get_yahoo_candles(idx, "1m", "5d")
+                tm1 = [x for x in m1 if x["date"] == today_s]
+                if not tm1 and m1:
+                    tm1 = [x for x in m1 if x["date"] == m1[-1]["date"]]
+                if ref_v is None and tm1:
+                    o915 = [x for x in tm1 if x["time"] == "09:15"]
+                    ref_v = o915[0]["close"] if o915 else tm1[0]["close"]
+                if pc is not None or ref_v is not None:
+                    src = "YAHOO_FEED"
+                else:
+                    src = "READY"
+            except Exception as e:
+                src = "READY"
+                add_log(f"{idx} Sync note ({e})")
 
-    key_info = {}
-    try:
-        key_info = resolve_option_keys(idx, st["fixed_strike"], cfg.get("upstox_access_token", ""))
-        if key_info.get("ok"):
-            add_log(f"{idx} {st['fixed_strike']} Keys Pulled ({key_info.get('expiry')}): CE={cfg['ce_instrument_key']} | PE={cfg['pe_instrument_key']}")
-        elif key_info.get("error"):
-            add_log(f"Key lookup: {key_info.get('error')}")
-    except Exception as e:
-        add_log(f"Key auto-pull error: {e}")
+        if pc is not None:
+            cfg["prev_close"] = float(pc)
+            st["fixed_strike"] = get_strike(cfg["prev_close"], idx)
+        else:
+            st["fixed_strike"] = get_strike(cfg["prev_close"], idx)
 
-    add_log(f"{idx} Sync [{src}] -> PrevClose={cfg['prev_close']} | 1mRef={cfg['ref_line']} | Strike={st['fixed_strike']}")
+        if ref_v is not None:
+            cfg["ref_line"] = float(ref_v)
+            st["index_ltp"] = float(ref_v)
+        elif not st.get("index_ltp"):
+            st["index_ltp"] = float(cfg["ref_line"])
+
+        st["data_source"] = src
+
+        key_info = {}
+        try:
+            key_info = resolve_option_keys(idx, st["fixed_strike"], cfg.get("upstox_access_token", ""))
+            if key_info.get("ok"):
+                add_log(f"{idx} {st['fixed_strike']} Keys ({key_info.get('expiry')}): CE={cfg['ce_instrument_key']} | PE={cfg['pe_instrument_key']}")
+        except Exception as e:
+            add_log(f"Key auto-pull note: {e}")
+
+        add_log(f"{idx} Sync [{src}] -> PrevClose={cfg['prev_close']} | 1mRef={cfg['ref_line']} | Strike={st['fixed_strike']}")
+
     return {
         "prev_close": cfg["prev_close"],
         "ref_line": cfg["ref_line"],
@@ -303,7 +312,7 @@ def loop_worker():
                 continue
 
             t += 1
-            if t % 5 == 0:
+            if t % 3 == 0:
                 if pending_side:
                     side = pending_side
                     pending_side = None
@@ -322,8 +331,9 @@ def loop_worker():
         except Exception as e:
             add_log(f"Loop err: {e}")
 
-sync_ref(cfg["index"])
+add_log("Server initialized - ready to START")
 threading.Thread(target=loop_worker, daemon=True).start()
+threading.Thread(target=sync_ref, args=(cfg["index"],), daemon=True).start()
 
 @app.route("/api/status")
 def api_status():
@@ -338,7 +348,16 @@ def api_sync():
         cfg["prev_close"] = float(b.get("prev_close"))
     cfg["index"] = norm_idx(b.get("index") or cfg["index"])
     st["fixed_strike"] = get_strike(cfg["prev_close"], cfg["index"])
-    return jsonify(sync_ref(cfg["index"]))
+    threading.Thread(target=sync_ref, args=(cfg["index"],), daemon=True).start()
+    return jsonify({
+        "status": "syncing",
+        "prev_close": cfg["prev_close"],
+        "ref_line": cfg["ref_line"],
+        "strike": st["fixed_strike"],
+        "source": st["data_source"],
+        "ce_instrument_key": cfg["ce_instrument_key"],
+        "pe_instrument_key": cfg["pe_instrument_key"],
+    })
 
 @app.route("/api/resolve-keys", methods=["POST"])
 def api_resolve_keys():
@@ -350,10 +369,14 @@ def api_resolve_keys():
     tok = str(b.get("upstox_access_token") or cfg.get("upstox_access_token") or "").strip()
     if tok:
         cfg["upstox_access_token"] = tok
-    info = resolve_option_keys(idx, strike, tok)
-    if info.get("ok"):
-        add_log(f"Auto Keys ({idx} {strike} CE/PE): {cfg['ce_instrument_key']} | {cfg['pe_instrument_key']}")
-    return jsonify(info)
+    try:
+        info = resolve_option_keys(idx, strike, tok)
+        if info.get("ok"):
+            add_log(f"Auto Keys ({idx} {strike} CE/PE): {cfg['ce_instrument_key']} | {cfg['pe_instrument_key']}")
+        return jsonify(info)
+    except Exception as e:
+        add_log(f"Key lookup error: {e}")
+        return jsonify({"ok": False, "error": str(e), "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"]})
 
 @app.route("/api/config", methods=["POST"])
 def api_cfg():
@@ -367,12 +390,9 @@ def api_cfg():
     cfg["lot_size"] = LOT_SIZES[cfg["index"]]
     st["fixed_strike"] = get_strike(float(cfg["prev_close"]), cfg["index"])
     if cfg["index"] != old_idx:
-        sync_ref(cfg["index"])
-    elif not cfg.get("ce_instrument_key") or not cfg.get("pe_instrument_key") or st["fixed_strike"] != old_strike:
-        try:
-            resolve_option_keys(cfg["index"], st["fixed_strike"], cfg.get("upstox_access_token", ""))
-        except Exception:
-            pass
+        threading.Thread(target=sync_ref, args=(cfg["index"],), daemon=True).start()
+    elif (not cfg.get("ce_instrument_key") or not cfg.get("pe_instrument_key") or st["fixed_strike"] != old_strike) and cfg.get("upstox_access_token"):
+        threading.Thread(target=resolve_option_keys, args=(cfg["index"], st["fixed_strike"], cfg.get("upstox_access_token", "")), daemon=True).start()
     add_log(f"Saved {cfg['mode']} {cfg['index']} Strike {st['fixed_strike']} Ref {cfg['ref_line']} Tgt {cfg['target_profit']} SL {cfg['max_loss']}")
     return jsonify({"status": "ok", "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"], "strike": st["fixed_strike"]})
 
@@ -382,7 +402,11 @@ def api_ctrl(cmd):
         st["stopped_for_day"] = False
         st["stop_reason"] = ""
         st["running"] = True
-        add_log("Started")
+        if not st.get("index_ltp"):
+            st["index_ltp"] = float(cfg["ref_line"])
+        if st.get("data_source") == "SYNCING":
+            st["data_source"] = "READY"
+        add_log(f"Started in {cfg['mode']} mode (Ref={cfg['ref_line']})")
     elif cmd == "stop":
         if st["position"]:
             st["realized_pnl"] += st["unrealized_pnl"]
@@ -396,7 +420,7 @@ def api_ctrl(cmd):
         st["stopped_for_day"] = False
         st["stop_reason"] = ""
         add_log("Reset")
-    return jsonify({"status": "ok"})
+    return jsonify({"status": "ok", "running": st["running"]})
 
 @app.route("/api/backtest", methods=["POST"])
 def api_bt():
@@ -404,13 +428,13 @@ def api_bt():
     idx = norm_idx(b.get("index") or cfg["index"])
     lots = max(1, int(b.get("lots") or cfg["lots"]))
     qty = lots * LOT_SIZES[idx]
-    days = max(1, min(int(b.get("days") or 30), 60))
+    days = max(1, min(int(b.get("days") or 5), 60))
     tgt = float(b.get("target_profit") if b.get("target_profit") is not None else cfg["target_profit"])
     ml = float(b.get("max_loss") if b.get("max_loss") is not None else cfg["max_loss"])
     use_1st = bool(b.get("use_day_first_candle_ref", True))
     strike_val = get_strike(float(b.get("prev_close") or cfg["prev_close"]), idx)
 
-    if not cfg.get("ce_instrument_key") or not cfg.get("pe_instrument_key"):
+    if (not cfg.get("ce_instrument_key") or not cfg.get("pe_instrument_key")) and cfg.get("upstox_access_token"):
         try:
             resolve_option_keys(idx, strike_val, cfg.get("upstox_access_token", ""))
         except Exception:
