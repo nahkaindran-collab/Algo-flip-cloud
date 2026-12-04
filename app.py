@@ -83,7 +83,8 @@ class BacktestIn(BaseModel):
     ref_line: float = 24135.0
     target_profit: float = 4000.0
     max_loss: float = -2000.0
-    candles: int = 60
+    days: int = 30
+    candles_per_day: int = 30
 
 
 def place_upstox_order(inst_key: str, qty: int, side: str):
@@ -278,211 +279,380 @@ def api_backtest():
     bt = BacktestIn(**(request.get_json(force=True) or {}))
     lot_sz = 75 if bt.index == "NIFTY" else 30
     qty = bt.lots * lot_sz
-    spot = bt.ref_line
-    ce_l, pe_l = 135.0, 135.0
-    pos = None
-    entry = 0.0
-    realized = 0.0
-    trades = 0
-    exit_reason = "End of Sample"
+    total_days = max(1, min(bt.days, 90))
+    candles_day = max(5, min(bt.candles_per_day, 120))
 
-    for _ in range(max(1, min(bt.candles, 500))):
-        mv = random.uniform(-14, 14)
-        spot = round(spot + mv, 2)
-        ce_l = max(5.0, round(ce_l + mv * 0.5, 2))
-        pe_l = max(5.0, round(pe_l - mv * 0.5, 2))
+    daily_rows = []
+    monthly_map = {}
+    overall_pnl = 0.0
+    win_days = 0
+    loss_days = 0
+
+    trading_dates = []
+    cur_dt = datetime.now().date()
+    while len(trading_dates) < total_days:
+        if cur_dt.weekday() < 5:
+            trading_dates.append(cur_dt)
+        cur_dt = cur_dt.fromordinal(cur_dt.toordinal() - 1)
+    trading_dates.reverse()
+
+    for d_obj in trading_dates:
+        spot = bt.ref_line
+        ce_l, pe_l = 135.0, 135.0
+        pos = None
+        entry = 0.0
+        day_pnl = 0.0
+        trades = 0
+        exit_reason = "Market Close"
+
+        for _ in range(candles_day):
+            mv = random.uniform(-14, 14)
+            spot = round(spot + mv, 2)
+            ce_l = max(5.0, round(ce_l + mv * 0.5, 2))
+            pe_l = max(5.0, round(pe_l - mv * 0.5, 2))
+
+            if pos == "CE":
+                cur_pnl = day_pnl + (ce_l - entry) * qty
+            elif pos == "PE":
+                cur_pnl = day_pnl + (pe_l - entry) * qty
+            else:
+                cur_pnl = day_pnl
+
+            if cur_pnl >= bt.target_profit:
+                if pos == "CE":
+                    day_pnl += (ce_l - entry) * qty
+                elif pos == "PE":
+                    day_pnl += (pe_l - entry) * qty
+                pos = None
+                exit_reason = "Target Hit"
+                break
+            if cur_pnl <= bt.max_loss:
+                if pos == "CE":
+                    day_pnl += (ce_l - entry) * qty
+                elif pos == "PE":
+                    day_pnl += (pe_l - entry) * qty
+                pos = None
+                exit_reason = "Max Loss Hit"
+                break
+
+            if spot > bt.ref_line and pos != "CE":
+                if pos == "PE":
+                    day_pnl += (pe_l - entry) * qty
+                pos = "CE"
+                entry = ce_l
+                trades += 1
+            elif spot < bt.ref_line and pos != "PE":
+                if pos == "CE":
+                    day_pnl += (ce_l - entry) * qty
+                pos = "PE"
+                entry = pe_l
+                trades += 1
 
         if pos == "CE":
-            cur_pnl = realized + (ce_l - entry) * qty
+            day_pnl += (ce_l - entry) * qty
         elif pos == "PE":
-            cur_pnl = realized + (pe_l - entry) * qty
-        else:
-            cur_pnl = realized
+            day_pnl += (pe_l - entry) * qty
 
-        if cur_pnl >= bt.target_profit:
-            if pos == "CE":
-                realized += (ce_l - entry) * qty
-            elif pos == "PE":
-                realized += (pe_l - entry) * qty
-            pos = None
-            exit_reason = "Target Hit"
-            break
-        if cur_pnl <= bt.max_loss:
-            if pos == "CE":
-                realized += (ce_l - entry) * qty
-            elif pos == "PE":
-                realized += (pe_l - entry) * qty
-            pos = None
-            exit_reason = "Max Loss Hit"
-            break
+        day_pnl = round(day_pnl, 2)
+        overall_pnl = round(overall_pnl + day_pnl, 2)
+        status = "PROFIT" if day_pnl > 0 else ("LOSS" if day_pnl < 0 else "FLAT")
+        if day_pnl > 0:
+            win_days += 1
+        elif day_pnl < 0:
+            loss_days += 1
 
-        if spot > bt.ref_line and pos != "CE":
-            if pos == "PE":
-                realized += (pe_l - entry) * qty
-            pos = "CE"
-            entry = ce_l
-            trades += 1
-        elif spot < bt.ref_line and pos != "PE":
-            if pos == "CE":
-                realized += (ce_l - entry) * qty
-            pos = "PE"
-            entry = pe_l
-            trades += 1
+        date_str = d_obj.strftime("%Y-%m-%d")
+        month_key = d_obj.strftime("%Y-%m")
 
-    if pos == "CE":
-        realized += (ce_l - entry) * qty
-    elif pos == "PE":
-        realized += (pe_l - entry) * qty
+        daily_rows.append({
+            "date": date_str,
+            "month": month_key,
+            "pnl": day_pnl,
+            "cum_pnl": overall_pnl,
+            "trades": trades,
+            "status": status,
+            "exit_reason": exit_reason
+        })
+
+        if month_key not in monthly_map:
+            monthly_map[month_key] = {
+                "month": month_key,
+                "pnl": 0.0,
+                "win_days": 0,
+                "loss_days": 0,
+                "trades": 0
+            }
+        monthly_map[month_key]["pnl"] = round(monthly_map[month_key]["pnl"] + day_pnl, 2)
+        monthly_map[month_key]["trades"] += trades
+        if day_pnl > 0:
+            monthly_map[month_key]["win_days"] += 1
+        elif day_pnl < 0:
+            monthly_map[month_key]["loss_days"] += 1
+
+    monthly_rows = list(monthly_map.values())
+    m_cum = 0.0
+    for m in monthly_rows:
+        m_cum = round(m_cum + m["pnl"], 2)
+        m["cum_pnl"] = m_cum
 
     return jsonify({
-        "total_pnl": round(realized, 2),
-        "trades": trades,
-        "exit_reason": exit_reason
+        "overall_pnl": overall_pnl,
+        "win_days": win_days,
+        "loss_days": loss_days,
+        "total_days": total_days,
+        "monthly": monthly_rows,
+        "daily": daily_rows
     })
 
 
 HTML_PAGE = """<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
+<meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Flip Algo Cloud</title>
+<title>Flip Algo Super Dashboard</title>
 <style>
-  body { font-family: Arial, sans-serif; background:#0f172a; color:#f8fafc; margin:0; padding:12px; }
-  .card { background:#1e293b; border-radius:10px; padding:14px; margin-bottom:12px; }
-  h2, h3 { margin:0 0 10px 0; }
-  .grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
-  label { font-size:12px; color:#94a3b8; display:block; margin-bottom:3px; }
-  input, select { width:100%; padding:8px; border-radius:6px; border:1px solid #334155; background:#0f172a; color:#fff; box-sizing:border-box; }
-  button { padding:10px; border:none; border-radius:6px; font-weight:bold; cursor:pointer; }
-  .btn-green { background:#16a34a; color:#fff; }
-  .btn-red { background:#dc2626; color:#fff; }
-  .btn-blue { background:#2563eb; color:#fff; }
-  .btn-gray { background:#475569; color:#fff; }
-  .row-btns { display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; }
-  .row-btns button { flex:1; min-width:90px; }
-  .log { font-family:monospace; font-size:12px; max-height:180px; overflow-y:auto; background:#090d16; padding:8px; border-radius:6px; }
-  .pnl-pos { color:#4ade80; font-size:22px; font-weight:bold; }
-  .pnl-neg { color:#f87171; font-size:22px; font-weight:bold; }
+  :root {
+    --bg: #070b14;
+    --card: #111827;
+    --card2: #0b1220;
+    --border: #1f2937;
+    --text: #f9fafb;
+    --muted: #9ca3af;
+    --green: #16a34a;
+    --green-soft: rgba(22, 163, 74, 0.16);
+    --red: #dc2626;
+    --red-soft: rgba(220, 38, 38, 0.16);
+    --blue: #2563eb;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 12px;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+  }
+  .wrap { max-width: 920px; margin: 0 auto; }
+  .topbar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: linear-gradient(135deg, #111827, #172554);
+    border: 1px solid #1e3a8a;
+    border-radius: 14px;
+    padding: 14px 16px;
+    margin-bottom: 12px;
+  }
+  .brand h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+  .brand p { margin: 2px 0 0; font-size: 12px; color: #cbd5e1; }
+  .pill-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .pill {
+    padding: 5px 10px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    background: #1f2937;
+    border: 1px solid #374151;
+  }
+  .pill.live { background: var(--red-soft); border-color: #ef4444; color: #fca5a5; }
+  .pill.paper { background: rgba(37, 99, 235, 0.18); border-color: #3b82f6; color: #93c5fd; }
+  .pill.on { background: var(--green-soft); border-color: #22c55e; color: #86efac; }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    margin-bottom: 12px;
+  }
+  @media (min-width: 680px) {
+    .kpi-grid { grid-template-columns: repeat(4, 1fr); }
+  }
+  .kpi {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 12px;
+  }
+  .kpi .lbl { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.4px; }
+  .kpi .val { font-size: 20px; font-weight: 800; margin-top: 4px; }
+  .kpi .sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .pos { color: #4ade80; }
+  .neg { color: #f87171; }
+  .ce-tag { color: #4ade80; font-weight: 800; }
+  .pe-tag { color: #f87171; font-weight: 800; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 14px;
+    margin-bottom: 12px;
+  }
+  .card-hdr {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .card-hdr h2 { margin: 0; font-size: 15px; }
+
+  .ctrl-bar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  button {
+    border: none;
+    border-radius: 10px;
+    padding: 11px 12px;
+    font-weight: 700;
+    font-size: 13px;
+    cursor: pointer;
+    color: #fff;
+    transition: opacity 0.15s ease;
+  }
+  button:active { opacity: 0.82; }
+  .btn-start { background: var(--green); }
+  .btn-stop { background: var(--red); }
+  .btn-reset { background: #374151; }
+  .btn-save { background: var(--blue); width: 100%; margin-top: 12px; }
+  .btn-chip {
+    background: #1f2937;
+    border: 1px solid #374151;
+    padding: 6px 10px;
+    font-size: 11px;
+    border-radius: 8px;
+  }
+
+  .form-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+  }
+  @media (min-width: 680px) {
+    .form-grid { grid-template-columns: repeat(4, 1fr); }
+  }
+  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  input, select {
+    width: 100%;
+    padding: 9px 10px;
+    border-radius: 9px;
+    border: 1px solid #334155;
+    background: var(--card2);
+    color: var(--text);
+    font-size: 13px;
+  }
+  .chk-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 10px;
+    font-size: 12px;
+    color: #e5e7eb;
+  }
+  .chk-row input { width: auto; }
+
+  .sec-title {
+    font-size: 12px;
+    font-weight: 700;
+    color: #93c5fd;
+    margin: 14px 0 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.4px;
+  }
+
+  .bt-box {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 8px;
+    align-items: end;
+  }
+  @media (max-width: 560px) {
+    .bt-box { grid-template-columns: 1fr 1fr; }
+    .bt-box button { grid-column: 1 / -1; }
+  }
+  .bt-result {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    background: var(--card2);
+    border: 1px solid #1e293b;
+    font-size: 13px;
+  }
+
+  .logs {
+    background: #060911;
+    border: 1px solid #1e293b;
+    border-radius: 10px;
+    padding: 10px;
+    max-height: 220px;
+    overflow-y: auto;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .log-line { padding: 2px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
+  .toast {
+    position: fixed;
+    bottom: 14px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #1d4ed8;
+    color: #fff;
+    padding: 8px 16px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    display: none;
+    z-index: 99;
+  }
 </style>
 </head>
 <body>
-  <div class="card">
-    <h2>Flip Algo Cloud</h2>
-    <div>Status: <b id="st_run">STOPPED</b> | Mode: <b id="st_mode">PAPER</b> | Strike: <b id="st_strike">-</b></div>
-    <div>Active Position: <b id="st_pos">NONE</b> | Spot: <b id="st_spot">-</b></div>
-    <div style="margin-top:8px;">Total P&L: <span id="st_pnl" class="pnl-pos">Rs.0.00</span></div>
-    <div class="row-btns">
-      <button class="btn-green" onclick="ctrl('start')">START</button>
-      <button class="btn-red" onclick="ctrl('stop')">STOP</button>
-      <button class="btn-gray" onclick="ctrl('reset')">RESET</button>
+<div class="wrap">
+  <div class="topbar">
+    <div class="brand">
+      <h1>Flip Algo Super Dashboard</h1>
+      <p>CE / PE Reference Flip &bull; Auto Schedule &bull; Target / SL Guard</p>
+    </div>
+    <div class="pill-row">
+      <span id="p_mode" class="pill paper">PAPER</span>
+      <span id="p_run" class="pill">STOPPED</span>
+    </div>
+  </div>
+
+  <div class="kpi-grid">
+    <div class="kpi">
+      <div class="lbl">Total P&amp;L</div>
+      <div id="k_pnl" class="val pos">Rs.0.00</div>
+      <div id="k_pnl_sub" class="sub">Realized + Unrealized</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Active Side</div>
+      <div id="k_pos" class="val">NONE</div>
+      <div id="k_entry" class="sub">Entry: -</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Index Spot</div>
+      <div id="k_spot" class="val">-</div>
+      <div id="k_ref" class="sub">Ref Line: -</div>
+    </div>
+    <div class="kpi">
+      <div class="lbl">Fixed Strike</div>
+      <div id="k_strike" class="val">-</div>
+      <div id="k_tf" class="sub">TF: 1m &bull; 1 Lot</div>
     </div>
   </div>
 
   <div class="card">
-    <h3>Strategy & Schedule Settings</h3>
-    <div class="grid">
-      <div><label>Mode</label><select id="mode"><option value="PAPER">PAPER</option><option value="LIVE">LIVE</option></select></div>
-      <div><label>Index</label><select id="index"><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option></select></div>
-      <div><label>Timeframe (Min)</label><select id="timeframe_min"><option value="1">1</option><option value="3">3</option><option value="5">5</option><option value="15">15</option></select></div>
-      <div><label>Lots</label><input id="lots" type="number" value="1"></div>
-      <div><label>Prev Day Close</label><input id="prev_close" type="number" step="0.05" value="24120"></div>
-      <div><label>Reference Line</label><input id="ref_line" type="number" step="0.05" value="24135"></div>
-      <div><label>Target Profit</label><input id="target_profit" type="number" value="4000"></div>
-      <div><label>Max Loss</label><input id="max_loss" type="number" value="-2000"></div>
-      <div><label>Point SL (0=Off)</label><input id="point_sl" type="number" value="0"></div>
-      <div><label>Point Target (0=Off)</label><input id="point_target" type="number" value="0"></div>
-      <div><label>Auto Start (HH:MM)</label><input id="schedule_start" type="text" value="09:15"></div>
-      <div><label>Auto Stop (HH:MM)</label><input id="schedule_stop" type="text" value="15:25"></div>
+    <div class="card-hdr">
+      <h2>Engine Controls</h2>
+      <div class="pill-row">
+        <button class="btn-chip" onclick="preset('nifty4k')">NIFTY + Rs.4k Target</button>
+        <button class="btn-chip" onclick="preset('bnf5m')">BANKNIFTY 5m</button>
+      </div>
     </div>
-    <div style="margin-top:8px;"><label><input type="checkbox" id="auto_ref" checked style="width:auto;"> Auto Reference from 1st Candle Close</label></div>
-    <div style="margin-top:8px;"><label>Upstox Access Token (For LIVE)</label><input id="upstox_access_token" type="password" placeholder="Paste token for LIVE mode"></div>
-    <div class="grid" style="margin-top:8px;">
-      <div><label>CE Instrument Key</label><input id="ce_instrument_key" type="text" placeholder="NSE_FO|..."></div>
-      <div><label>PE Instrument Key</label><input id="pe_instrument_key" type="text" placeholder="NSE_FO|..."></div>
-    </div>
-    <div class="row-btns"><button class="btn-blue" onclick="saveCfg()">SAVE SETTINGS</button></div>
-  </div>
-
-  <div class="card">
-    <h3>Quick Backtest</h3>
-    <div class="grid">
-      <div><label>Candles Count</label><input id="bt_candles" type="number" value="60"></div>
-      <div><label>Target</label><input id="bt_target" type="number" value="4000"></div>
-    </div>
-    <div class="row-btns"><button class="btn-blue" onclick="runBt()">RUN BACKTEST</button></div>
-    <div id="bt_res" style="margin-top:8px; font-size:13px;"></div>
-  </div>
-
-  <div class="card">
-    <h3>Execution Logs</h3>
-    <div id="logs" class="log"></div>
-  </div>
-
-<script>
-async function saveCfg() {
-  const body = {
-    mode: document.getElementById('mode').value,
-    index: document.getElementById('index').value,
-    timeframe_min: parseInt(document.getElementById('timeframe_min').value),
-    lots: parseInt(document.getElementById('lots').value),
-    prev_close: parseFloat(document.getElementById('prev_close').value),
-    ref_line: parseFloat(document.getElementById('ref_line').value),
-    auto_ref_from_first_candle: document.getElementById('auto_ref').checked,
-    target_profit: parseFloat(document.getElementById('target_profit').value),
-    max_loss: parseFloat(document.getElementById('max_loss').value),
-    point_sl: parseFloat(document.getElementById('point_sl').value),
-    point_target: parseFloat(document.getElementById('point_target').value),
-    schedule_start: document.getElementById('schedule_start').value,
-    schedule_stop: document.getElementById('schedule_stop').value,
-    upstox_access_token: document.getElementById('upstox_access_token').value,
-    ce_instrument_key: document.getElementById('ce_instrument_key').value,
-    pe_instrument_key: document.getElementById('pe_instrument_key').value
-  };
-  await fetch('/api/config', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body) });
-  alert('Settings Saved!');
-}
-async function ctrl(cmd) {
-  await fetch('/api/control/' + cmd, { method:'POST' });
-  refresh();
-}
-async function runBt() {
-  const res = await fetch('/api/backtest', {
-    method:'POST',
-    headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({
-      index: document.getElementById('index').value,
-      lots: parseInt(document.getElementById('lots').value),
-      ref_line: parseFloat(document.getElementById('ref_line').value),
-      target_profit: parseFloat(document.getElementById('bt_target').value),
-      max_loss: parseFloat(document.getElementById('max_loss').value),
-      candles: parseInt(document.getElementById('bt_candles').value)
-    })
-  });
-  const d = await res.json();
-  document.getElementById('bt_res').innerText = `Backtest P&L: Rs.${d.total_pnl} | Trades: ${d.trades} | Exit: ${d.exit_reason}`;
-}
-async function refresh() {
-  const r = await fetch('/api/status');
-  const d = await r.json();
-  document.getElementById('st_run').innerText = d.state.running ? 'RUNNING' : (d.state.stopped_for_day ? 'STOPPED (DAY DONE)' : 'STOPPED');
-  document.getElementById('st_mode').innerText = d.config.mode;
-  document.getElementById('st_strike').innerText = d.state.fixed_strike;
-  document.getElementById('st_pos').innerText = d.state.position || 'NONE';
-  document.getElementById('st_spot').innerText = d.state.index_ltp;
-  const pnlEl = document.getElementById('st_pnl');
-  pnlEl.innerText = 'Rs.' + d.state.total_pnl.toFixed(2);
-  pnlEl.className = d.state.total_pnl >= 0 ? 'pnl-pos' : 'pnl-neg';
-  document.getElementById('logs').innerHTML = d.state.logs.map(x => '<div>'+x+'</div>').join('');
-}
-setInterval(refresh, 1500);
-refresh();
-</script>
-</body>
-</html>
-"""
-
-
-@app.route("/")
-def home():
-    return Response(HTML_PAGE, mimetype="text/html")
-    
+    <div class="ctrl-bar">
+      <button class="btn-start" onclick="ctrl('start')">START</button>
+      <button class="btn-s
