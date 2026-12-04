@@ -1,622 +1,276 @@
 from flask import Flask, request, jsonify, make_response
-from pydantic import BaseModel
 from datetime import datetime, timedelta
-import os
-import random
-import threading
-import time
-import requests
+import os, random, threading, time, requests
 
 app = Flask(__name__)
 
-config = {
-    "mode": "PAPER",
-    "index": "NIFTY",
-    "timeframe_min": 1,
-    "lots": 1,
-    "lot_size": 75,
-    "prev_close": 24120.0,
-    "ref_line": 24135.0,
-    "auto_ref_from_first_candle": True,
-    "target_profit": 4000.0,
-    "max_loss": -2000.0,
-    "point_sl": 0.0,
-    "point_target": 0.0,
-    "schedule_start": "09:15",
-    "schedule_stop": "15:25",
-    "upstox_access_token": "",
-    "ce_instrument_key": "",
-    "pe_instrument_key": ""
+cfg = {
+    "mode": "PAPER", "index": "NIFTY", "lots": 1, "lot_size": 75,
+    "prev_close": 24120.0, "ref_line": 24135.0,
+    "target_profit": 4000.0, "max_loss": -2000.0,
+    "upstox_access_token": "", "ce_instrument_key": "", "pe_instrument_key": ""
 }
 
-state = {
-    "running": False,
-    "stopped_for_day": False,
-    "stop_reason": "",
-    "fixed_strike": 24100,
-    "position": None,
-    "entry_price": 0.0,
-    "current_option_ltp": 0.0,
-    "index_ltp": 24135.0,
-    "realized_pnl": 0.0,
-    "unrealized_pnl": 0.0,
-    "total_pnl": 0.0,
-    "first_candle_done": False,
-    "data_source": "INIT",
-    "today_1m_ref": None,
-    "logs": []
+st = {
+    "running": False, "stopped_for_day": False, "stop_reason": "",
+    "fixed_strike": 24100, "position": None, "entry_price": 0.0,
+    "current_option_ltp": 0.0, "index_ltp": 24135.0,
+    "realized_pnl": 0.0, "unrealized_pnl": 0.0, "total_pnl": 0.0,
+    "data_source": "INIT", "logs": []
 }
 
-stop_event = threading.Event()
-state_lock = threading.Lock()
-
-
-def now_ist():
+def ist_now():
     return datetime.utcnow() + timedelta(hours=5, minutes=30)
 
+def add_log(m):
+    st["logs"].insert(0, f"[{ist_now().strftime('%H:%M:%S')}] {m}")
+    st["logs"] = st["logs"][:60]
 
-def log_msg(msg: str):
-    ts = now_ist().strftime("%H:%M:%S")
-    with state_lock:
-        state["logs"].insert(0, f"[{ts}] {msg}")
-        state["logs"] = state["logs"][:80]
+def get_strike(pc, idx):
+    step = 50 if idx == "NIFTY" else 100
+    return int(round(pc / step) * step)
 
-
-def calc_strike(prev_close: float, idx: str) -> int:
-    if idx == "NIFTY":
-        step = 50
-    else:
-        step = 100
-    return int(round(prev_close / step) * step)
-
-
-def get_lot_size(idx: str) -> int:
-    if idx == "NIFTY":
-        return 75
-    return 30
-
-
-def _yahoo_symbol(idx: str) -> str:
-    if idx == "NIFTY":
-        return "^NSEI"
-    return "^NSEBANK"
-
-
-def fetch_yahoo_candles(idx: str, interval: str = "1m", range_str: str = "1mo"):
-    sym = _yahoo_symbol(idx)
-    encoded_sym = requests.utils.quote(sym)
-    url = f"https://query1.finance.yahoo.com/v8/finance/chart/{encoded_sym}"
-    params = {"interval": interval, "range": range_str}
-    headers = {"User-Agent": "Mozilla/5.0"}
-    resp = requests.get(url, params=params, headers=headers, timeout=8)
-    resp.raise_for_status()
-    data = resp.json()
-
-    chart = data.get("chart") or {}
-    results = chart.get("result") or []
-    if not results:
+def get_candles(idx, interval="5m", rng="60d"):
+    sym = "^NSEI" if idx == "NIFTY" else "^NSEBANK"
+    u = f"https://query1.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}"
+    r = requests.get(u, params={"interval": interval, "range": rng}, headers={"User-Agent": "Mozilla/5.0"}, timeout=8)
+    r.raise_for_status()
+    res = ((r.json().get("chart") or {}).get("result") or [])
+    if not res:
         return []
+    ts_l = res[0].get("timestamp") or []
+    cl_l = (((res[0].get("indicators") or {}).get("quote") or [{}])[0]).get("close") or []
+    out = []
+    for i, ts in enumerate(ts_l):
+        if i < len(cl_l) and cl_l[i] is not None:
+            d = datetime.utcfromtimestamp(ts) + timedelta(hours=5, minutes=30)
+            out.append({"date": d.strftime("%Y-%m-%d"), "time": d.strftime("%H:%M"), "close": round(float(cl_l[i]), 2)})
+    return out
 
-    item = results[0]
-    ts_list = item.get("timestamp") or []
-    indicators = item.get("indicators") or {}
-    quote_list = indicators.get("quote") or [{}]
-    quote = quote_list[0]
-
-    closes = quote.get("close") or []
-    highs = quote.get("high") or []
-    lows = quote.get("low") or []
-
-    candles = []
-    for i, ts in enumerate(ts_list):
-        if i >= len(closes):
-            continue
-        c = closes[i]
-        if c is None:
-            continue
-
-        dt_ist = datetime.utcfromtimestamp(ts) + timedelta(hours=5, minutes=30)
-        if i < len(highs) and highs[i] is not None:
-            h = highs[i]
-        else:
-            h = c
-
-        if i < len(lows) and lows[i] is not None:
-            l = lows[i]
-        else:
-            l = c
-
-        candles.append({
-            "dt": dt_ist,
-            "date": dt_ist.strftime("%Y-%m-%d"),
-            "month": dt_ist.strftime("%Y-%m"),
-            "time": dt_ist.strftime("%H:%M"),
-            "close": round(float(c), 2),
-            "high": round(float(h), 2),
-            "low": round(float(l), 2),
-        })
-    return candles
-
-
-def sync_market_reference(idx: str):
+def sync_ref(idx):
     idx = (idx or "NIFTY").upper()
     try:
-        daily_1d = fetch_yahoo_candles(idx, interval="1d", range_str="10d")
-        today_str = now_ist().strftime("%Y-%m-%d")
+        d1 = get_candles(idx, "1d", "10d")
+        today_s = ist_now().strftime("%Y-%m-%d")
+        past = [x for x in d1 if x["date"] < today_s]
+        pc = past[-1]["close"] if past else (d1[-1]["close"] if d1 else None)
+        m1 = get_candles(idx, "1m", "5d")
+        tm1 = [x for x in m1 if x["date"] == today_s]
+        if not tm1 and m1:
+            ld = m1[-1]["date"]
+            tm1 = [x for x in m1 if x["date"] == ld]
+        ref_v = None
+        if tm1:
+            o915 = [x for x in tm1 if x["time"] == "09:15"]
+            ref_v = o915[0]["close"] if o915 else tm1[0]["close"]
+        if pc is not None:
+            cfg["prev_close"] = float(pc)
+            st["fixed_strike"] = get_strike(cfg["prev_close"], idx)
+        if ref_v is not None:
+            cfg["ref_line"] = float(ref_v)
+            st["index_ltp"] = float(ref_v)
+        st["data_source"] = "MARKET_FEED"
+        add_log(f"{idx} Sync -> PrevClose={cfg['prev_close']} | 1mRef={cfg['ref_line']} | Strike={st['fixed_strike']}")
+    except Exception as e:
+        st["data_source"] = "FALLBACK"
+        st["fixed_strike"] = get_strike(cfg["prev_close"], idx)
+        add_log(f"{idx} Sync fallback ({e})")
+    return {"prev_close": cfg["prev_close"], "ref_line": cfg["ref_line"], "strike": st["fixed_strike"], "source": st["data_source"]}
 
-        prev_close_val = None
-        past_days = [row for row in daily_1d if row["date"] < today_str]
-        if past_days:
-            prev_close_val = past_days[-1]["close"]
-        elif len(daily_1d) >= 2:
-            prev_close_val = daily_1d[-2]["close"]
-        elif len(daily_1d) == 1:
-            prev_close_val = daily_1d[0]["close"]
-
-        intraday_1m = fetch_yahoo_candles(idx, interval="1m", range_str="5d")
-        today_1m = [c for c in intraday_1m if c["date"] == today_str]
-
-        ref_1m_val = None
-        ref_date_used = today_str
-        if today_1m:
-            m_0915 = [c for c in today_1m if c["time"] == "09:15"]
-            if m_0915:
-                ref_1m_val = m_0915[0]["close"]
-            else:
-                ref_1m_val = today_1m[0]["close"]
-        elif intraday_1m:
-            latest_d = intraday_1m[-1]["date"]
-            ref_date_used = latest_d
-            d_candles = [c for c in intraday_1m if c["date"] == latest_d]
-            m_0915 = [c for c in d_candles if c["time"] == "09:15"]
-            if m_0915:
-                ref_1m_val = m_0915[0]["close"]
-            else:
-                ref_1m_val = d_candles[0]["close"]
-
-        updated = []
-        if prev_close_val is not None:
-            config["prev_close"] = float(prev_close_val)
-            state["fixed_strike"] = calc_strike(config["prev_close"], idx)
-            updated.append(f"PrevClose={config['prev_close']} (Strike={state['fixed_strike']})")
-
-        if ref_1m_val is not None:
-            config["ref_line"] = float(ref_1m_val)
-            state["today_1m_ref"] = float(ref_1m_val)
-            state["index_ltp"] = float(ref_1m_val)
-            updated.append(f"1m Ref({ref_date_used})={config['ref_line']}")
-
-        if updated:
-            state["data_source"] = "MARKET_FEED"
-            log_msg(f"{idx} Auto-Sync -> " + " | ".join(updated))
-            return {
-                "status": "ok",
-                "source": "MARKET_FEED",
-                "prev_close": config["prev_close"],
-                "ref_line": config["ref_line"],
-                "strike": state["fixed_strike"],
-            }
-
-        raise ValueError("Empty market candle response")
-    except Exception as exc:
-        state["data_source"] = "FALLBACK"
-        state["fixed_strike"] = calc_strike(config["prev_close"], idx)
-        log_msg(f"{idx} Auto-Sync fallback ({exc}) -> PrevClose={config['prev_close']}, Ref={config['ref_line']}")
-        return {
-            "status": "fallback",
-            "source": "FALLBACK",
-            "prev_close": config["prev_close"],
-            "ref_line": config["ref_line"],
-            "strike": state["fixed_strike"],
-        }
-
-
-class ConfigIn(BaseModel):
-    mode: str = "PAPER"
-    index: str = "NIFTY"
-    timeframe_min: int = 1
-    lots: int = 1
-    prev_close: float = 24120.0
-    ref_line: float = 24135.0
-    auto_ref_from_first_candle: bool = True
-    target_profit: float = 4000.0
-    max_loss: float = -2000.0
-    point_sl: float = 0.0
-    point_target: float = 0.0
-    schedule_start: str = "09:15"
-    schedule_stop: str = "15:25"
-    upstox_access_token: str = ""
-    ce_instrument_key: str = ""
-    pe_instrument_key: str = ""
-
-
-class BacktestIn(BaseModel):
-    index: str = "NIFTY"
-    lots: int = 1
-    ref_line: float = 24135.0
-    target_profit: float = 4000.0
-    max_loss: float = -2000.0
-    days: int = 30
-    use_day_first_candle_ref: bool = True
-
-
-def place_upstox_order(inst_key: str, qty: int, side: str):
-    if config["mode"] == "PAPER" or not config["upstox_access_token"] or not inst_key:
-        return True
-    url = "https://api.upstox.com/v2/order/place"
-    headers = {
-        "Authorization": f"Bearer {config['upstox_access_token']}",
-        "Content-Type": "application/json",
-        "Accept": "application/json",
-    }
-    payload = {
-        "quantity": qty,
-        "product": "I",
-        "validity": "DAY",
-        "price": 0,
-        "tag": "FLIP_ALGO",
-        "instrument_token": inst_key,
-        "order_type": "MARKET",
-        "transaction_type": side,
-        "disclosed_quantity": 0,
-        "trigger_price": 0,
-        "is_after_market": False,
-    }
-    try:
-        r = requests.post(url, json=payload, headers=headers, timeout=5)
-        log_msg(f"Upstox {side} ({inst_key}) -> HTTP {r.status_code}")
-        return r.status_code == 200
-    except Exception as exc:
-        log_msg(f"Upstox Error: {exc}")
-        return False
-
-
-def exit_pos(reason: str):
-    if not state["position"]:
-        return
-    side = state["position"]
-    qty = config["lots"] * config["lot_size"]
-    if side == "CE":
-        inst = config["ce_instrument_key"]
-    else:
-        inst = config["pe_instrument_key"]
-    place_upstox_order(inst, qty, "SELL")
-    pnl = (state["current_option_ltp"] - state["entry_price"]) * qty
-    state["realized_pnl"] += pnl
-    state["unrealized_pnl"] = 0.0
-    log_msg(f"EXIT {side} @ {state['current_option_ltp']:.2f} | P&L: Rs.{pnl:.2f} ({reason})")
-    state["position"] = None
-    state["entry_price"] = 0.0
-
-
-def enter_pos(side: str, opt_ltp: float):
-    qty = config["lots"] * config["lot_size"]
-    if side == "CE":
-        inst = config["ce_instrument_key"]
-    else:
-        inst = config["pe_instrument_key"]
-    place_upstox_order(inst, qty, "BUY")
-    state["position"] = side
-    state["entry_price"] = opt_ltp
-    state["current_option_ltp"] = opt_ltp
-    log_msg(f"BUY {side} (Strike {state['fixed_strike']}) @ {opt_ltp:.2f}")
-
-
-def process_candle(close_val: float, ce_ltp: float, pe_ltp: float):
-    if not state["running"] or state["stopped_for_day"]:
-        return
-    if config["auto_ref_from_first_candle"] and not state["first_candle_done"]:
-        config["ref_line"] = round(close_val, 2)
-        state["first_candle_done"] = True
-        log_msg(f"1st Candle Close set as Reference Line: {config['ref_line']:.2f}")
-        return
-    ref = config["ref_line"]
-    if close_val > ref:
-        if state["position"] == "PE":
-            exit_pos("Flip to CE")
-        if state["position"] != "CE":
-            enter_pos("CE", ce_ltp)
-    elif close_val < ref:
-        if state["position"] == "CE":
-            exit_pos("Flip to PE")
-        if state["position"] != "PE":
-            enter_pos("PE", pe_ltp)
-
-
-def evaluate_targets():
-    if not state["running"] or state["stopped_for_day"]:
-        return
-    qty = config["lots"] * config["lot_size"]
-    if state["position"]:
-        pts = state["current_option_ltp"] - state["entry_price"]
-        state["unrealized_pnl"] = pts * qty
-        if config["point_sl"] > 0 and pts <= -config["point_sl"]:
-            exit_pos(f"Point SL -{config['point_sl']}")
-        elif config["point_target"] > 0 and pts >= config["point_target"]:
-            exit_pos(f"Point Target +{config['point_target']}")
-    else:
-        state["unrealized_pnl"] = 0.0
-
-    state["total_pnl"] = state["realized_pnl"] + state["unrealized_pnl"]
-    if state["total_pnl"] >= config["target_profit"]:
-        exit_pos("Overall Profit Target Hit")
-        state["running"] = False
-        state["stopped_for_day"] = True
-        state["stop_reason"] = f"Target Reached: Rs.{state['total_pnl']:.2f}"
-        log_msg(f"STOPPED FOR DAY: {state['stop_reason']}")
-    elif state["total_pnl"] <= config["max_loss"]:
-        exit_pos("Overall Max Loss Hit")
-        state["running"] = False
-        state["stopped_for_day"] = True
-        state["stop_reason"] = f"Max Loss Hit: Rs.{state['total_pnl']:.2f}"
-        log_msg(f"STOPPED FOR DAY: {state['stop_reason']}")
-
-
-def worker_loop():
-    ce_p = 140.0
-    pe_p = 140.0
-    tick = 0
-    while not stop_event.is_set():
+def loop_worker():
+    ce_p = pe_p = 135.0
+    t = 0
+    while True:
         time.sleep(1)
         try:
-            now_hm = now_ist().strftime("%H:%M")
-            if now_hm == config["schedule_start"] and not state["running"] and not state["stopped_for_day"]:
-                state["running"] = True
-                log_msg("Scheduled Start Triggered")
-            if now_hm == config["schedule_stop"] and state["running"]:
-                exit_pos("Scheduled Stop")
-                state["running"] = False
-                state["stopped_for_day"] = True
-                log_msg("Scheduled Stop Triggered")
-
-            if not state["running"] or state["stopped_for_day"]:
+            if not st["running"] or st["stopped_for_day"] or cfg["mode"] != "PAPER":
                 continue
+            mv = random.uniform(-10, 10)
+            st["index_ltp"] = round(st["index_ltp"] + mv, 2)
+            ce_p = max(5.0, round(ce_p + mv * 0.5, 2))
+            pe_p = max(5.0, round(pe_p - mv * 0.5, 2))
+            qty = cfg["lots"] * cfg["lot_size"]
+            if st["position"] == "CE":
+                st["current_option_ltp"] = ce_p
+                st["unrealized_pnl"] = (ce_p - st["entry_price"]) * qty
+            elif st["position"] == "PE":
+                st["current_option_ltp"] = pe_p
+                st["unrealized_pnl"] = (pe_p - st["entry_price"]) * qty
+            st["total_pnl"] = st["realized_pnl"] + st["unrealized_pnl"]
+            if st["total_pnl"] >= cfg["target_profit"] or st["total_pnl"] <= cfg["max_loss"]:
+                if st["position"]:
+                    st["realized_pnl"] += st["unrealized_pnl"]
+                    st["unrealized_pnl"] = 0.0
+                    st["position"] = None
+                st["running"] = False
+                st["stopped_for_day"] = True
+                st["stop_reason"] = f"Day Limit: Rs.{st['total_pnl']:.2f}"
+                add_log(st["stop_reason"])
+                continue
+            t += 1
+            if t % 5 == 0:
+                ref = cfg["ref_line"]
+                if st["index_ltp"] > ref and st["position"] != "CE":
+                    if st["position"] == "PE":
+                        st["realized_pnl"] += (pe_p - st["entry_price"]) * qty
+                        add_log("EXIT PE -> Flip CE")
+                    st["position"], st["entry_price"], st["current_option_ltp"] = "CE", ce_p, ce_p
+                    add_log(f"BUY CE @ {ce_p}")
+                elif st["index_ltp"] < ref and st["position"] != "PE":
+                    if st["position"] == "CE":
+                        st["realized_pnl"] += (ce_p - st["entry_price"]) * qty
+                        add_log("EXIT CE -> Flip PE")
+                    st["position"], st["entry_price"], st["current_option_ltp"] = "PE", pe_p, pe_p
+                    add_log(f"BUY PE @ {pe_p}")
+        except Exception as e:
+            add_log(f"Loop err: {e}")
 
-            if config["mode"] == "PAPER":
-                delta = random.uniform(-10, 10)
-                state["index_ltp"] = round(state["index_ltp"] + delta, 2)
-                ce_p = max(5.0, round(ce_p + delta * 0.5, 2))
-                pe_p = max(5.0, round(pe_p - delta * 0.5, 2))
-                if state["position"] == "CE":
-                    state["current_option_ltp"] = ce_p
-                elif state["position"] == "PE":
-                    state["current_option_ltp"] = pe_p
-                evaluate_targets()
-                tick += 1
-                if tick % 5 == 0:
-                    process_candle(state["index_ltp"], ce_p, pe_p)
-        except Exception as exc:
-            log_msg(f"Worker warning: {exc}")
-
-
-sync_market_reference(config["index"])
-_worker_thread = threading.Thread(target=worker_loop, daemon=True)
-_worker_thread.start()
-
+sync_ref(cfg["index"])
+threading.Thread(target=loop_worker, daemon=True).start()
 
 @app.route("/api/status")
 def api_status():
-    return jsonify({"config": config, "state": state})
-
+    return jsonify({"config": cfg, "state": st})
 
 @app.route("/api/sync-market", methods=["POST"])
-def api_sync_market():
-    body = request.get_json(force=True) or {}
-    idx = (body.get("index") or config["index"]).upper()
-    config["index"] = idx
-    config["lot_size"] = get_lot_size(idx)
-    res = sync_market_reference(idx)
-    return jsonify(res)
-
+def api_sync():
+    b = request.get_json(force=True) or {}
+    cfg["index"] = (b.get("index") or cfg["index"]).upper()
+    cfg["lot_size"] = 75 if cfg["index"] == "NIFTY" else 30
+    return jsonify(sync_ref(cfg["index"]))
 
 @app.route("/api/config", methods=["POST"])
-def api_config():
-    payload = ConfigIn(**(request.get_json(force=True) or {}))
-    prev_idx = config["index"]
-    config.update(payload.model_dump())
-    config["index"] = config["index"].upper()
-    config["lot_size"] = get_lot_size(config["index"])
-    state["fixed_strike"] = calc_strike(config["prev_close"], config["index"])
-    if config["index"] != prev_idx:
-        sync_market_reference(config["index"])
-    else:
-        state["index_ltp"] = config["ref_line"]
-    log_msg(
-        f"Saved: {config['mode']} | {config['index']} {state['fixed_strike']} "
-        f"| Ref={config['ref_line']} | Target Rs.{config['target_profit']}"
-    )
-    return jsonify({
-        "status": "ok",
-        "strike": state["fixed_strike"],
-        "ref_line": config["ref_line"],
-        "prev_close": config["prev_close"],
-    })
-
-
-@app.route("/api/control/<cmd>", methods=["POST"])
-def api_control(cmd):
-    if cmd == "start":
-        state["stopped_for_day"] = False
-        state["stop_reason"] = ""
-        state["first_candle_done"] = False
-        state["running"] = True
-        log_msg(f"Started in {config['mode']} mode")
-    elif cmd == "stop":
-        exit_pos("Manual Stop")
-        state["running"] = False
-        log_msg("Stopped manually")
-    elif cmd == "reset":
-        exit_pos("Reset")
-        state["realized_pnl"] = 0.0
-        state["unrealized_pnl"] = 0.0
-        state["total_pnl"] = 0.0
-        state["stopped_for_day"] = False
-        state["first_candle_done"] = False
-        state["stop_reason"] = ""
-        log_msg("Session reset")
+def api_cfg():
+    b = request.get_json(force=True) or {}
+    old_idx = cfg["index"]
+    for k in ["mode", "index", "lots", "prev_close", "ref_line", "target_profit", "max_loss", "upstox_access_token", "ce_instrument_key", "pe_instrument_key"]:
+        if k in b:
+            cfg[k] = b[k]
+    cfg["index"] = str(cfg["index"]).upper()
+    cfg["lot_size"] = 75 if cfg["index"] == "NIFTY" else 30
+    st["fixed_strike"] = get_strike(float(cfg["prev_close"]), cfg["index"])
+    if cfg["index"] != old_idx:
+        sync_ref(cfg["index"])
+    add_log(f"Saved {cfg['mode']} {cfg['index']} Strike {st['fixed_strike']} Ref {cfg['ref_line']}")
     return jsonify({"status": "ok"})
 
-
-def _simulate_day_candles(day_candles, fallback_ref, qty, target_profit, max_loss, use_first_candle_ref=True):
-    if not day_candles:
-        return {
-            "pnl": 0.0,
-            "trades": 0,
-            "exit_reason": "No Data",
-            "ref_used": fallback_ref,
-            "source": "NONE",
-        }
-
-    if use_first_candle_ref:
-        c0915 = [c for c in day_candles if c["time"] == "09:15"]
-        if c0915:
-            day_ref = c0915[0]["close"]
-        else:
-            day_ref = day_candles[0]["close"]
-    else:
-        day_ref = fallback_ref
-
-    base_ce = 135.0
-    base_pe = 135.0
-    pos = None
-    entry_opt = 0.0
-    cur_opt = 0.0
-    realized_pts = 0.0
-    trades = 0
-    exit_reason = "Market Close"
-
-    for c in day_candles:
-        spot_c = c["close"]
-        ce_ltp = max(5.0, round(base_ce + (spot_c - day_ref) * 0.5, 2))
-        pe_ltp = max(5.0, round(base_pe - (spot_c - day_ref) * 0.5, 2))
-
-        if pos == "CE":
-            cur_opt = ce_ltp
-            open_pts = cur_opt - entry_opt
-        elif pos == "PE":
-            cur_opt = pe_ltp
-            open_pts = cur_opt - entry_opt
-        else:
-            open_pts = 0.0
-
-        running_pnl = (realized_pts + open_pts) * qty
-        if running_pnl >= target_profit:
-            realized_pts += open_pts
-            pos = None
-            exit_reason = "Target Hit"
-            break
-        if running_pnl <= max_loss:
-            realized_pts += open_pts
-            pos = None
-            exit_reason = "Max Loss Hit"
-            break
-
-        if spot_c > day_ref:
-            if pos == "PE":
-                realized_pts += (pe_ltp - entry_opt)
-                pos = None
-            if pos != "CE":
-                pos = "CE"
-                entry_opt = ce_ltp
-                cur_opt = ce_ltp
-                trades += 1
-        elif spot_c < day_ref:
-            if pos == "CE":
-                realized_pts += (ce_ltp - entry_opt)
-                pos = None
-            if pos != "PE":
-                pos = "PE"
-                entry_opt = pe_ltp
-                cur_opt = pe_ltp
-                trades += 1
-
-    if pos == "CE":
-        realized_pts += (cur_opt - entry_opt)
-    elif pos == "PE":
-        realized_pts += (cur_opt - entry_opt)
-
-    return {
-        "pnl": round(realized_pts * qty, 2),
-        "trades": trades,
-        "exit_reason": exit_reason,
-        "ref_used": round(float(day_ref), 2),
-        "source": "HISTORICAL",
-    }
-
+@app.route("/api/control/<cmd>", methods=["POST"])
+def api_ctrl(cmd):
+    if cmd == "start":
+        st["stopped_for_day"] = False
+        st["stop_reason"] = ""
+        st["running"] = True
+        add_log("Started")
+    elif cmd == "stop":
+        if st["position"]:
+            st["realized_pnl"] += st["unrealized_pnl"]
+            st["unrealized_pnl"] = 0.0
+            st["position"] = None
+        st["running"] = False
+        add_log("Stopped")
+    elif cmd == "reset":
+        st["position"] = None
+        st["realized_pnl"] = st["unrealized_pnl"] = st["total_pnl"] = 0.0
+        st["stopped_for_day"] = False
+        st["stop_reason"] = ""
+        add_log("Reset")
+    return jsonify({"status": "ok"})
 
 @app.route("/api/backtest", methods=["POST"])
-def api_backtest():
-    bt = BacktestIn(**(request.get_json(force=True) or {}))
-    idx = bt.index.upper()
-    lot_sz = get_lot_size(idx)
-    qty = max(1, bt.lots) * lot_sz
-    total_days = max(1, min(bt.days, 60))
+def api_bt():
+    b = request.get_json(force=True) or {}
+    idx = (b.get("index") or cfg["index"]).upper()
+    lots = max(1, int(b.get("lots") or cfg["lots"]))
+    qty = lots * (75 if idx == "NIFTY" else 30)
+    days = max(1, min(int(b.get("days") or 30), 60))
+    tgt = float(b.get("target_profit") or cfg["target_profit"])
+    ml = float(b.get("max_loss") or cfg["max_loss"])
+    use_1st = bool(b.get("use_day_first_candle_ref", True))
 
-    grouped_by_date = {}
-    feed_used = "HISTORICAL_5M"
-
+    by_day = {}
+    src = "HISTORICAL_5M"
     try:
-        candles_5m = fetch_yahoo_candles(idx, interval="5m", range_str="60d")
-        for c in candles_5m:
-            grouped_by_date.setdefault(c["date"], []).append(c)
-    except Exception as exc:
-        log_msg(f"Backtest 5m feed note ({exc}), trying 15m...")
-        grouped_by_date = {}
+        for c in get_candles(idx, "5m", "60d"):
+            by_day.setdefault(c["date"], []).append(c)
+    except Exception:
+        by_day = {}
 
-    if not grouped_by_date:
-        try:
-            candles_15m = fetch_yahoo_candles(idx, interval="15m", range_str="60d")
-            feed_used = "HISTORICAL_15M"
-            for c in candles_15m:
-                grouped_by_date.setdefault(c["date"], []).append(c)
-        except Exception as exc:
-            log_msg(f"Backtest 15m feed fallback ({exc})")
-            grouped_by_date = {}
+    if not by_day:
+        src = "SYNTHETIC_FALLBACK"
+        dt = ist_now().date()
+        while len(by_day) < days:
+            if dt.weekday() < 5:
+                ds = dt.strftime("%Y-%m-%d")
+                sp = float(b.get("ref_line") or cfg["ref_line"])
+                by_day[ds] = [{"date": ds, "time": f"09:{15+i*5:02d}", "close": round(sp + random.uniform(-15, 15), 2)} for i in range(25)]
+            dt = dt.fromordinal(dt.toordinal() - 1)
 
-    sorted_dates = sorted(grouped_by_date.keys())
-    if sorted_dates:
-        selected_dates = sorted_dates[-total_days:]
-    else:
-        feed_used = "SYNTHETIC_FALLBACK"
-        selected_dates = []
-        cur_dt = now_ist().date()
-        while len(selected_dates) < total_days:
-            if cur_dt.weekday() < 5:
-                d_s = cur_dt.strftime("%Y-%m-%d")
-                selected_dates.append(d_s)
-                spot_sim = bt.ref_line
-                synth = []
-                for m_idx in range(30):
-                    spot_sim = round(spot_sim + random.uniform(-16, 16), 2)
-                    hh = 9 + ((15 + m_idx * 5) // 60)
-                    mm = (15 + m_idx * 5) % 60
-                    synth.append({
-                        "date": d_s,
-                        "month": d_s[:7],
-                        "time": f"{hh:02d}:{mm:02d}",
-                        "close": spot_sim,
-                        "high": spot_sim + 6,
-                        "low": spot_sim - 6,
-                    })
-                grouped_by_date[d_s] = synth
-            cur_dt = cur_dt.fromordinal(cur_dt.toordinal() - 1)
-        selected_dates.reverse()
+    sel_days = sorted(by_day.keys())[-days:]
+    daily, monthly_d, overall, w_days, l_days = [], {}, 0.0, 0, 0
 
-    daily_rows = []
-    monthly_map = {}
-    overall_pnl = 0.0
-    win_days = 0
-    loss_days = 0
+    for ds in sel_days:
+        cs = by_day[ds]
+        if use_1st and cs:
+            c915 = [x for x in cs if x["time"] == "09:15"]
+            ref_d = c915[0]["close"] if c915 else cs[0]["close"]
+        else:
+            ref_d = float(b.get("ref_line") or cfg["ref_line"])
+        pos = None
+        ent = pnl_pts = 0.0
+        trades = 0
+        reason = "Close"
+        for c in cs:
+            sp = c["close"]
+            ce_p = max(5.0, 135.0 + (sp - ref_d) * 0.5)
+            pe_p = max(5.0, 135.0 - (sp - ref_d) * 0.5)
+            open_pts = ((ce_p - ent) if pos == "CE" else ((pe_p - ent) if pos == "PE" else 0.0))
+            cur_pnl = (pnl_pts + open_pts) * qty
+            if cur_pnl >= tgt or cur_pnl <= ml:
+                pnl_pts += open_pts
+                pos = None
+                reason = "Target" if cur_pnl >= tgt else "MaxLoss"
+                break
+            if sp > ref_d and pos != "CE":
+                if pos == "PE":
+                    pnl_pts += (pe_p - ent)
+                pos, ent, trades = "CE", ce_p, trades + 1
+            elif sp < ref_d and pos != "PE":
+                if pos == "CE":
+                    pnl_pts += (ce_p - ent)
+                pos, ent, trades = "PE", pe_p, trades + 1
+        if pos == "CE":
+            pnl_pts += (max(5.0, 135.0 + (cs[-1]["close"] - ref_d) * 0.5) - ent)
+        elif pos == "PE":
+            pnl_pts += (max(5.0, 135.0 - (cs[-1]["close"] - ref_d) * 0.5) - ent)
+        dpnl = round(pnl_pts * qty, 2)
+        overall = round(overall + dpnl, 2)
+        if dpnl > 0:
+            w_days += 1
+        elif dpnl < 0:
+            l_days += 1
+        daily.append({"date": ds, "ref_used": round(ref_d, 2), "pnl": dpnl, "cum_pnl": overall, "trades": trades, "status": "PROFIT" if dpnl > 0 else ("LOSS" if dpnl < 0 else "FLAT"), "exit_reason": reason})
+        mk = ds[:7]
+        m = monthly_d.setdefault(mk, {"month": mk, "pnl": 0.0, "win_days": 0, "loss_days": 0, "trades": 0})
+        m["pnl"] = round(m["pnl"] + dpnl, 2)
+        m["trades"] += trades
+        if dpnl > 0:
+            m["win_days"] += 1
+        elif dpnl < 0:
+            m["loss_days"] += 1
 
-    for d_str in selected_dates:
-        day_c = grouped_by_date.get(d_str, [])
-        sim = _simulate_day_candles(
-            day_candles=day_c,
-            fallback_ref=bt.ref_line,
-            qty=qty,
-            target_profit=bt.target_profit,
-            max_loss=bt.max_loss,
-            use_first_candle_ref=bt.use_day_first_candle_ref,
-        )
-        day_pnl = sim["pnl"]
-        overall_pnl = round(overall_pnl + day_pnl, 2)
+    m_list, m_cum = [], 0.0
+    for mk in sorted(monthly_d.keys()):
+        m_cum = round(m_cum + monthly_d[mk]["pnl"], 2)
+        monthly_d[mk]["cum_pnl"] = m_cum
+        m_list.append(monthly_d[mk])
+
+    return jsonify({"index": idx, "data_source": src, "overall_pnl": overall, "win_days": w_days, "loss_days": l_days, "total_days": len(daily), "monthly": m_list, "daily": daily})
+
+@app.route("/")
+def home():
+    p = os.path.join(os.path.dirname(os.path.abspath(__file__)), "templates", "index.html")
+    if os.path.exists(p):
+        with open(p, "r", encoding="utf-8") as f:
+            return make_response(f.read(), 200)
+    return make_response("<h3>Flip Algo Running</h3>", 200)
+    
