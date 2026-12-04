@@ -67,7 +67,7 @@
   <div class="topbar">
     <div class="brand">
       <h1>Flip Algo Super Dashboard</h1>
-      <p>CE / PE Reference Flip &bull; Auto Prev Close &amp; 1m Ref &bull; Historical Day/Month Backtest</p>
+      <p>CE / PE Reference Flip &bull; NIFTY / BANKNIFTY / SENSEX &bull; Daily Target/SL Lock</p>
     </div>
     <div class="pill-row">
       <span id="p_mode" class="pill paper">PAPER</span>
@@ -104,8 +104,8 @@
       <h2>Engine Controls</h2>
       <div class="pill-row">
         <button class="btn-chip" onclick="syncNow()">PULL PREV CLOSE &amp; 1M REF</button>
-        <button class="btn-chip" onclick="preset('nifty4k')">NIFTY + Rs.4k</button>
-        <button class="btn-chip" onclick="preset('bnf5m')">BANKNIFTY 5m</button>
+        <button class="btn-chip" onclick="preset('nifty500')">NIFTY Rs.500</button>
+        <button class="btn-chip" onclick="preset('sensex')">SENSEX</button>
       </div>
     </div>
     <div class="ctrl-bar">
@@ -119,13 +119,20 @@
     <div class="card-hdr"><h2>Strategy, Risk &amp; Schedule</h2></div>
     <div class="form-grid">
       <div><label>Mode</label><select id="mode" onchange="syncModePill()"><option value="PAPER">PAPER</option><option value="LIVE">LIVE (Upstox)</option></select></div>
-      <div><label>Index</label><select id="index" onchange="syncNow()"><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option></select></div>
+      <div>
+        <label>Index</label>
+        <select id="index" onchange="syncNow()">
+          <option value="NIFTY">NIFTY</option>
+          <option value="BANKNIFTY">BANKNIFTY</option>
+          <option value="SENSEX">SENSEX</option>
+        </select>
+      </div>
       <div><label>Timeframe</label><select id="timeframe_min"><option value="1">1 Min</option><option value="3">3 Min</option><option value="5">5 Min</option><option value="15">15 Min</option></select></div>
       <div><label>Lots</label><input id="lots" type="number" min="1" value="1"></div>
-      <div><label>Prev Day Close (Auto)</label><input id="prev_close" type="number" step="0.05" value="24120"></div>
-      <div><label>Reference Line (Today 1m Close)</label><input id="ref_line" type="number" step="0.05" value="24135"></div>
-      <div><label>Overall Target (Rs.)</label><input id="target_profit" type="number" step="100" value="4000"></div>
-      <div><label>Overall Max Loss (Rs.)</label><input id="max_loss" type="number" step="100" value="-2000"></div>
+      <div><label>Prev Day Close (Auto)</label><input id="prev_close" type="number" step="0.05" value="25648.45"></div>
+      <div><label>Reference Line (Today 1m Close)</label><input id="ref_line" type="number" step="0.05" value="25596.3"></div>
+      <div><label>Overall Target (Rs.)</label><input id="target_profit" type="number" step="50" value="500" onchange="syncBtLimits()"></div>
+      <div><label>Overall Max Loss (Rs.)</label><input id="max_loss" type="number" step="50" value="-2000"></div>
       <div><label>Point SL (0=Off)</label><input id="point_sl" type="number" step="0.5" value="0"></div>
       <div><label>Point Target (0=Off)</label><input id="point_target" type="number" step="0.5" value="0"></div>
       <div><label>Auto Start (HH:MM)</label><input id="schedule_start" type="text" value="09:15"></div>
@@ -147,15 +154,15 @@
   <div class="card">
     <div class="card-hdr"><h2>Historical Strategy Backtest (Day-by-Day &amp; Month-on-Month)</h2></div>
     <div class="bt-box">
-      <div><label>Trading Days</label><input id="bt_days" type="number" min="1" max="60" value="30"></div>
-      <div><label>Target (Rs.)</label><input id="bt_target" type="number" step="100" value="4000"></div>
+      <div><label>Trading Days</label><input id="bt_days" type="number" min="1" max="60" value="5"></div>
+      <div><label>Target (Rs. - Synced)</label><input id="bt_target" type="number" step="50" value="500"></div>
       <button class="btn-save" style="margin:0;" onclick="runBt()">RUN BACKTEST</button>
     </div>
     <div class="chk-row">
       <input id="bt_day_1m_ref" type="checkbox" checked>
-      <label for="bt_day_1m_ref" style="margin:0;">Use each trading day's opening candle close as that day's Reference Line</label>
+      <label for="bt_day_1m_ref" style="margin:0;">Use each day's 09:15 candle close as Reference Line &amp; enter at next candle OPEN</label>
     </div>
-    <div id="bt_res" class="bt-result">Select NIFTY or BANKNIFTY and tap RUN BACKTEST for day-by-day &amp; month-on-month results.</div>
+    <div id="bt_res" class="bt-result">Select NIFTY, BANKNIFTY, or SENSEX and tap RUN BACKTEST.</div>
     <div id="bt_tables" style="margin-top:10px; overflow-x:auto;"></div>
   </div>
 
@@ -186,16 +193,17 @@ function syncModePill() {
   el.innerText = m;
   el.className = 'pill ' + (m === 'LIVE' ? 'live' : 'paper');
 }
+function syncBtLimits() {
+  document.getElementById('bt_target').value = document.getElementById('target_profit').value || '500';
+}
 function preset(name) {
-  if (name === 'nifty4k') {
+  if (name === 'nifty500') {
     document.getElementById('index').value = 'NIFTY';
-    document.getElementById('timeframe_min').value = '1';
-    document.getElementById('target_profit').value = '4000';
-    document.getElementById('bt_target').value = '4000';
+    document.getElementById('target_profit').value = '500';
+    document.getElementById('bt_target').value = '500';
     syncNow();
-  } else if (name === 'bnf5m') {
-    document.getElementById('index').value = 'BANKNIFTY';
-    document.getElementById('timeframe_min').value = '5';
+  } else if (name === 'sensex') {
+    document.getElementById('index').value = 'SENSEX';
     syncNow();
   }
   showToast('Preset applied');
@@ -214,20 +222,16 @@ async function syncNow() {
   refresh();
 }
 async function saveCfg() {
+  syncBtLimits();
   const body = {
     mode: document.getElementById('mode').value,
     index: document.getElementById('index').value,
     timeframe_min: parseInt(document.getElementById('timeframe_min').value || '1'),
     lots: parseInt(document.getElementById('lots').value || '1'),
-    prev_close: parseFloat(document.getElementById('prev_close').value || '24120'),
-    ref_line: parseFloat(document.getElementById('ref_line').value || '24135'),
-    auto_ref_from_first_candle: document.getElementById('auto_ref').checked,
-    target_profit: parseFloat(document.getElementById('target_profit').value || '4000'),
+    prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
+    ref_line: parseFloat(document.getElementById('ref_line').value || '25596.3'),
+    target_profit: parseFloat(document.getElementById('target_profit').value || '500'),
     max_loss: parseFloat(document.getElementById('max_loss').value || '-2000'),
-    point_sl: parseFloat(document.getElementById('point_sl').value || '0'),
-    point_target: parseFloat(document.getElementById('point_target').value || '0'),
-    schedule_start: document.getElementById('schedule_start').value || '09:15',
-    schedule_stop: document.getElementById('schedule_stop').value || '15:25',
     upstox_access_token: document.getElementById('upstox_access_token').value,
     ce_instrument_key: document.getElementById('ce_instrument_key').value,
     pe_instrument_key: document.getElementById('pe_instrument_key').value
@@ -242,24 +246,26 @@ async function ctrl(cmd) {
   refresh();
 }
 async function runBt() {
-  document.getElementById('bt_res').innerHTML = 'Fetching historical candles &amp; running flip strategy...';
+  const tgtVal = parseFloat(document.getElementById('bt_target').value || document.getElementById('target_profit').value || '500');
+  const mlVal = parseFloat(document.getElementById('max_loss').value || '-2000');
+  document.getElementById('bt_res').innerHTML = 'Running backtest with daily Target/MaxLoss lock...';
   const res = await fetch('/api/backtest', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       index: document.getElementById('index').value,
       lots: parseInt(document.getElementById('lots').value || '1'),
-      ref_line: parseFloat(document.getElementById('ref_line').value || '24135'),
-      target_profit: parseFloat(document.getElementById('bt_target').value || '4000'),
-      max_loss: parseFloat(document.getElementById('max_loss').value || '-2000'),
-      days: parseInt(document.getElementById('bt_days').value || '30'),
+      ref_line: parseFloat(document.getElementById('ref_line').value || '25596.3'),
+      target_profit: tgtVal,
+      max_loss: mlVal,
+      days: parseInt(document.getElementById('bt_days').value || '5'),
       use_day_first_candle_ref: document.getElementById('bt_day_1m_ref').checked
     })
   });
   const d = await res.json();
   const ovCls = d.overall_pnl >= 0 ? 'pos' : 'neg';
   document.getElementById('bt_res').innerHTML =
-    `<b>${d.index}</b> (${d.data_source}) &bull; Overall P&amp;L: <span class="${ovCls}">Rs.${d.overall_pnl}</span> &bull; Profit Days: <b class="pos">${d.win_days}</b> &bull; Loss Days: <b class="neg">${d.loss_days}</b> / ${d.total_days} Days`;
+    `<b>${d.index}</b> (${d.data_source}) &bull; Tgt: Rs.${tgtVal} | SL: Rs.${mlVal} &bull; Overall P&amp;L: <span class="${ovCls}">Rs.${d.overall_pnl}</span> &bull; Profit Days: <b class="pos">${d.win_days}</b> &bull; Loss Days: <b class="neg">${d.loss_days}</b> / ${d.total_days} Days`;
 
   const mRows = (d.monthly || []).map(m =>
     `<tr><td><b>${m.month}</b></td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">Rs.${m.pnl}</td><td class="${m.cum_pnl >= 0 ? 'pos' : 'neg'}">Rs.${m.cum_pnl}</td><td>${m.win_days}W / ${m.loss_days}L</td><td>${m.trades}</td></tr>`
@@ -287,11 +293,14 @@ async function refresh() {
       document.getElementById('index').value = cfg.index || 'NIFTY';
       document.getElementById('prev_close').value = cfg.prev_close;
       document.getElementById('ref_line').value = cfg.ref_line;
+      document.getElementById('target_profit').value = cfg.target_profit;
+      document.getElementById('max_loss').value = cfg.max_loss;
+      document.getElementById('bt_target').value = cfg.target_profit;
       _formInitialized = true;
     }
     document.getElementById('p_src').innerText = st.data_source || 'READY';
     const runPill = document.getElementById('p_run');
-    runPill.innerText = st.running ? 'RUNNING' : (st.stopped_for_day ? 'DAY DONE' : 'STOPPED');
+    runPill.innerText = st.running ? 'RUNNING' : (st.stopped_for_day ? 'DAY CLOSED' : 'STOPPED');
     runPill.className = 'pill ' + (st.running ? 'on' : '');
     const modePill = document.getElementById('p_mode');
     modePill.innerText = cfg.mode;
