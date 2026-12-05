@@ -222,12 +222,14 @@
     <div class="bt-row">
       <div>
         <label>Trading Days (Max 1825 = 5 Yrs)</label>
-        <input id="bt_days" type="number" min="1" max="1825" value="5">
+        <input id="bt_days" type="number" min="1" max="1825" value="20">
       </div>
       <div><label>Daily Target (Rs., 0 = Off)</label><input id="bt_target" type="number" step="0.01" min="0" value="0" placeholder="Matches Target"></div>
       <button class="btn-primary" style="margin:0;" onclick="runBt()">RUN BACKTEST</button>
     </div>
-    <div style="margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; font-size:12px;">
+    <div style="margin-top:8px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; font-size:12px;">
+      <button type="button" class="btn-ghost" onclick="setBtDays(20)">20 DAYS</button>
+      <button type="button" class="btn-ghost" onclick="setBtDays(100)">100 DAYS</button>
       <button type="button" class="btn-ghost" onclick="setBtDays(250)">1 YR (250d)</button>
       <button type="button" class="btn-ghost" onclick="setBtDays(750)">3 YRS (750d)</button>
       <button type="button" class="btn-ghost" onclick="setBtDays(1250)">5 YRS (1250d)</button>
@@ -235,8 +237,13 @@
         <input id="bt_day_1m_ref" type="checkbox" checked style="width:auto;">
         Use each day's 09:15 candle close as Reference Line &amp; enter at next candle OPEN
       </label>
+      <label style="display:inline-flex; align-items:center; gap:7px; cursor:pointer; color:#93c5fd; font-weight:700;">
+        <input id="bt_deduct_charges" type="checkbox" onchange="runBt()" style="width:auto;">
+        Deduct Upstox F&amp;O Brokerage &amp; STT Charges
+      </label>
     </div>
     <div id="bt_summary" class="bt-summary">Verify Upstox token, save configuration, and click RUN BACKTEST (up to 5 years).</div>
+    <div id="bt_metrics_grid" class="metrics" style="margin-top:10px; display:none;"></div>
     <div id="bt_details" style="margin-top:10px; overflow-x:auto;"></div>
   </div>
 
@@ -267,6 +274,9 @@ function toast(msg) {
 function setBtDays(n) {
   document.getElementById('bt_days').value = String(n);
 }
+function syncBtTgt() {
+  document.getElementById('bt_target').value = document.getElementById('target_profit').value;
+}
 function updateLotQtyUI() {
   const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
   const lotSz = Number(_lotMap[idx] || 65);
@@ -277,6 +287,10 @@ function updateLotQtyUI() {
 function onIndexChange() {
   updateLotQtyUI();
   syncNow();
+}
+function setSensex() {
+  document.getElementById('index').value = 'SENSEX';
+  onIndexChange();
 }
 function toggleVis(id) {
   const inp = document.getElementById(id);
@@ -369,48 +383,42 @@ async function verifyToken(silent=false) {
 function syncModeBadge() {
   const m = document.getElementById('mode').value;
   const el = document.getElementById('b_mode');
-  el.innerText = m;
   el.className = 'badge ' + (m === 'LIVE' ? 'live' : 'paper');
-}
-function syncBtTgt() {
-  document.getElementById('bt_target').value = document.getElementById('target_profit').value || '0';
-}
-function setSensex() {
-  document.getElementById('index').value = 'SENSEX';
-  onIndexChange();
+  el.innerText = m;
 }
 async function pullKeys() {
-  const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
   const r = await fetch('/api/resolve-keys', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      index: idx,
+      index: document.getElementById('index').value,
       prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
-      upstox_access_token: document.getElementById('upstox_access_token').value
+      upstox_access_token: document.getElementById('upstox_access_token').value.trim()
     })
   });
   const d = await r.json();
   if (d.lot_size) {
+    const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
     _lotMap[idx] = Number(d.lot_size);
     updateLotQtyUI();
   }
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  toast(d.ok ? `Nearest Expiry (${d.expiry}) Keys & Lot(${d.lot_size}) loaded` : (d.error || 'Key lookup done'));
+  toast(d.ok ? `Nearest Expiry (${d.expiry}) CE/PE Keys fetched ✓` : (d.error || 'Key fetch failed'));
 }
 async function syncNow() {
-  const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
   const r = await fetch('/api/sync-market', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      index: idx,
-      upstox_access_token: document.getElementById('upstox_access_token').value
+      index: document.getElementById('index').value,
+      prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
+      upstox_access_token: document.getElementById('upstox_access_token').value.trim()
     })
   });
   const d = await r.json();
   if (d.lot_size) {
+    const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
     _lotMap[idx] = Number(d.lot_size);
     updateLotQtyUI();
   }
@@ -418,31 +426,28 @@ async function syncNow() {
   if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  toast(`${idx} synced (Lot: ${d.lot_size || _lotMap[idx]})`);
-  pollStatus();
+  toast(`Synced (${d.source || 'UPSTOX'})`);
 }
 async function saveCfg() {
-  syncBtTgt();
-  const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
   const payload = {
     mode: document.getElementById('mode').value,
-    index: idx,
-    lots: parseInt(document.getElementById('lots').value || '1'),
+    index: document.getElementById('index').value,
+    lots: Math.max(1, parseInt(document.getElementById('lots').value || '1', 10) || 1),
     prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
     ref_line: parseFloat(document.getElementById('ref_line').value || '25598.25'),
-    target_profit: parseFloat(document.getElementById('target_profit').value || '0'),
-    max_loss: parseFloat(document.getElementById('max_loss').value || '0'),
-    init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '0'),
-    trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '0'),
-    arm_time: document.getElementById('arm_time').value.trim() || '09:00',
-    open_time: document.getElementById('open_time').value.trim() || '09:15',
-    close_time: document.getElementById('close_time').value.trim() || '15:25',
+    target_profit: parseFloat(document.getElementById('target_profit').value || '0') || 0,
+    max_loss: parseFloat(document.getElementById('max_loss').value || '0') || 0,
+    init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '0') || 0,
+    trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '0') || 0,
+    arm_time: document.getElementById('arm_time').value,
+    open_time: document.getElementById('open_time').value,
+    close_time: document.getElementById('close_time').value,
     upstox_api_key: document.getElementById('upstox_api_key').value.trim(),
     upstox_api_secret: document.getElementById('upstox_api_secret').value.trim(),
-    upstox_redirect_uri: document.getElementById('upstox_redirect_uri').value.trim(),
     upstox_access_token: document.getElementById('upstox_access_token').value.trim(),
     ce_instrument_key: document.getElementById('ce_instrument_key').value.trim(),
-    pe_instrument_key: document.getElementById('pe_instrument_key').value.trim()
+    pe_instrument_key: document.getElementById('pe_instrument_key').value.trim(),
+    upstox_redirect_uri: document.getElementById('upstox_redirect_uri').value.trim()
   };
   const r = await fetch('/api/config', {
     method: 'POST',
@@ -451,196 +456,235 @@ async function saveCfg() {
   });
   const d = await r.json();
   if (d.lot_size) {
+    const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
     _lotMap[idx] = Number(d.lot_size);
     updateLotQtyUI();
   }
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  if (d.token_status) setTokenBadge(d.token_status);
-  toast('Configuration saved');
-  pollStatus();
+  setTokenBadge(d.token_status || 'UNVERIFIED');
+  toast('Configuration saved & applied ✓');
+  poll();
 }
 async function ctrl(cmd) {
   const r = await fetch('/api/control/' + cmd, { method: 'POST' });
   const d = await r.json();
   if (d.status === 'market_closed') {
-    toast('Market is closed right now. Backtest works anytime.');
-  } else if (d.status === 'locked') {
-    toast('Day locked by Target/SL. Tap RESET DAY for next session.');
+    toast('Market is closed. Backtest works anytime.');
   } else {
-    toast(cmd.toUpperCase() + ' executed');
+    toast('Command sent: ' + cmd.toUpperCase());
   }
-  if (d.state) renderState(d.state, d.config || null);
-  pollStatus();
+  poll();
 }
 async function runBt() {
-  const tgt = parseFloat(document.getElementById('bt_target').value || document.getElementById('target_profit').value || '0');
-  const ml = parseFloat(document.getElementById('max_loss').value || '0');
-  const btDays = Math.max(1, Math.min(parseInt(document.getElementById('bt_days').value || '5', 10) || 5, 1825));
-  document.getElementById('bt_summary').innerHTML = `Fetching Upstox 1m historical data (${btDays} days) &amp; resolving nearest-expiry option candles...`;
-  document.getElementById('bt_details').innerHTML = '';
+  const days = Math.max(1, Math.min(1825, parseInt(document.getElementById('bt_days').value || '20', 10) || 20));
+  const btTgt = parseFloat(document.getElementById('bt_target').value || '0') || 0;
+  const use1st = document.getElementById('bt_day_1m_ref').checked;
+  const deductCharges = document.getElementById('bt_deduct_charges').checked;
+
+  const payload = {
+    index: document.getElementById('index').value,
+    lots: Math.max(1, parseInt(document.getElementById('lots').value || '1', 10) || 1),
+    prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
+    ref_line: parseFloat(document.getElementById('ref_line').value || '25598.25'),
+    target_profit: btTgt > 0 ? btTgt : (parseFloat(document.getElementById('target_profit').value || '0') || 0),
+    max_loss: parseFloat(document.getElementById('max_loss').value || '0') || 0,
+    init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '0') || 0,
+    trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '0') || 0,
+    days: days,
+    use_day_first_candle_ref: use1st,
+    deduct_charges: deductCharges
+  };
+
+  document.getElementById('bt_summary').innerHTML = 'Running backtest... please wait.';
   const r = await fetch('/api/backtest', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      index: document.getElementById('index').value,
-      lots: parseInt(document.getElementById('lots').value || '1'),
-      prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
-      ref_line: parseFloat(document.getElementById('ref_line').value || '25598.25'),
-      target_profit: tgt,
-      max_loss: ml,
-      init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '0'),
-      trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '0'),
-      days: btDays,
-      use_day_first_candle_ref: document.getElementById('bt_day_1m_ref').checked
-    })
+    body: JSON.stringify(payload)
   });
   const d = await r.json();
+
   if (!d.ok) {
-    document.getElementById('bt_summary').innerHTML = `<span class="neg"><b>Upstox Backtest Error:</b> ${d.error || 'No Upstox data returned'}</span>`;
+    document.getElementById('bt_summary').innerHTML = `<span class="neg">Error: ${d.error || 'Backtest failed'}</span>`;
+    document.getElementById('bt_metrics_grid').style.display = 'none';
+    document.getElementById('bt_details').innerHTML = '';
     return;
   }
-  const oCls = d.overall_pnl >= 0 ? 'pos' : 'neg';
-  document.getElementById('bt_summary').innerHTML =
-    `<b>${d.index}</b> (Lot ${d.lot_size}, Qty ${d.qty}, <b>${d.data_source}</b>) &bull; InitSL: ${d.init_sl_pts}pt | TrailStep: <b>${d.trail_step_pts}pt</b> | Tgt: ${d.target_profit} | SL: ${d.max_loss} &bull; Overall P&amp;L: <b class="${oCls}">Rs.${d.overall_pnl}</b> &bull; Win: <b class="pos">${d.win_days}</b> | Loss: <b class="neg">${d.loss_days}</b> / ${d.total_days} Days`;
 
-  const cal = (d.daily || []).map(row => {
-    const cls = row.pnl > 0 ? 'win' : (row.pnl < 0 ? 'loss' : '');
-    const pCls = row.pnl > 0 ? 'pos' : (row.pnl < 0 ? 'neg' : '');
-    return `<div class="cal-cell ${cls}"><div><b>${row.date}</b></div><div class="${pCls}" style="font-weight:800;margin-top:2px;">Rs.${row.pnl}</div><div style="color:#93c5fd;">Strike ${row.strike_used || '-'}</div><div style="color:#94a3b8;">${row.trades}T &bull; ${row.exit_reason}</div></div>`;
-  }).join('');
+  const pnlVal = Number(d.overall_pnl || 0);
+  const pnlCls = pnlVal >= 0 ? 'pos' : 'neg';
+  const chargeNote = d.deduct_charges
+    ? ` | Charges Deducted: <b>Rs.${Number(d.total_charges || 0).toFixed(2)}</b> (Gross: Rs.${Number(d.gross_pnl || 0).toFixed(2)})`
+    : ` | Charges: <b>Off</b> (Gross P&amp;L)`;
 
-  const mRows = (d.monthly || []).map(m =>
-    `<tr><td><b>${m.month}</b></td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">Rs.${m.pnl}</td><td class="${m.cum_pnl >= 0 ? 'pos' : 'neg'}">Rs.${m.cum_pnl}</td><td>${m.win_days}W / ${m.loss_days}L</td><td>${m.trades}</td></tr>`
-  ).join('');
-
-  const dayCards = (d.daily || []).slice().reverse().map(row => {
-    const pCls = row.pnl > 0 ? 'pos' : (row.pnl < 0 ? 'neg' : '');
-    const expTag = row.expiry_used ? ` | Exp: ${row.expiry_used}` : '';
-    const keyTag = row.ce_key ? ` | Keys: ${row.ce_key} / ${row.pe_key}` : '';
-    const trs = (row.trade_details || []).length
-      ? row.trade_details.map((tr, i) => {
-          const tCls = tr.pnl >= 0 ? 'pos' : 'neg';
-          return `<tr><td>${i+1}</td><td><b>${tr.strike}</b></td><td>${tr.entry_time} @ ${tr.entry_price}</td><td>${tr.exit_time} @ ${tr.exit_price} (SL ${tr.trail_sl ?? '-'})</td><td class="${tCls}">Rs.${tr.pnl}</td><td>${tr.reason}</td></tr>`;
-        }).join('')
-      : `<tr><td colspan="6" style="color:#94a3b8;">${row.opt_feed === 'NO_UPSTOX_OPT_1M' ? 'No Upstox 1m option candles for this strike/expiry' : 'No closed trades'}</td></tr>`;
-    return `<div class="day-box"><div class="day-title"><span>${row.date}${expTag} &bull; PrevClose: ${row.prev_close_used ?? '-'} &rarr; Strike: <b>${row.strike_used ?? '-'}</b> &bull; 09:15 Ref: ${row.ref_used} (${row.opt_feed || ''}${keyTag})</span><span class="${pCls}">Day P&amp;L: Rs.${row.pnl} (Cum: Rs.${row.cum_pnl})</span></div><table><thead><tr><th>#</th><th>Strike</th><th>Entry</th><th>Exit / Trail SL</th><th>P&amp;L</th><th>Exit Reason</th></tr></thead><tbody>${trs}</tbody></table></div>`;
-  }).join('');
-
-  document.getElementById('bt_details').innerHTML = `
-    <div style="font-size:12px;font-weight:700;color:#93c5fd;margin-bottom:6px;">Trading Days Calendar</div>
-    <div class="cal">${cal}</div>
-    <div style="font-size:12px;font-weight:700;color:#93c5fd;margin-bottom:6px;">Monthly Summary</div>
-    <table style="margin-bottom:12px;"><thead><tr><th>Month</th><th>Month P&amp;L</th><th>Cum P&amp;L</th><th>W/L</th><th>Trades</th></tr></thead><tbody>${mRows}</tbody></table>
-    <div style="font-size:12px;font-weight:700;color:#93c5fd;margin-bottom:6px;">Day-by-Day Trade Breakdown</div>
-    ${dayCards}
+  document.getElementById('bt_summary').innerHTML = `
+    <div>
+      <b>Overall Profit / P&amp;L (${d.total_days} Days):</b>
+      <span class="${pnlCls}" style="font-size:17px; font-weight:800;">Rs.${pnlVal.toFixed(2)}</span>
+      <span style="color:#94a3b8; font-size:12px;">
+        | Win Days: <b class="pos">${d.win_days}</b> | Loss Days: <b class="neg">${d.loss_days}</b>
+        | Trades: <b>${d.total_trades || 0}</b>${chargeNote}
+      </span>
+    </div>
+    <div style="font-size:11px; color:#94a3b8; margin-top:4px;">Source: ${d.data_source || ''}</div>
   `;
-}
-function renderState(st, cfg, lotSizes) {
-  if (lotSizes) {
-    _lotMap = Object.assign(_lotMap, lotSizes);
+
+  const mg = document.getElementById('bt_metrics_grid');
+  mg.style.display = 'grid';
+  mg.innerHTML = `
+    <div class="metric">
+      <div class="k">Overall P&amp;L</div>
+      <div class="v ${pnlCls}">Rs.${pnlVal.toFixed(2)}</div>
+      <div class="d">${d.deduct_charges ? 'Net After F&O Charges' : 'Before Charges'}</div>
+    </div>
+    <div class="metric">
+      <div class="k">Sharpe Ratio</div>
+      <div class="v">${Number(d.sharpe_ratio || 0).toFixed(2)}</div>
+      <div class="d">Return / Volatility</div>
+    </div>
+    <div class="metric">
+      <div class="k">Expectancy</div>
+      <div class="v ${Number(d.expectancy || 0) >= 0 ? 'pos' : 'neg'}">Rs.${Number(d.expectancy || 0).toFixed(2)}</div>
+      <div class="d">Avg P&amp;L per Trade</div>
+    </div>
+    <div class="metric">
+      <div class="k">Max Profit / Max Loss</div>
+      <div class="v pos" style="font-size:15px;">Rs.${Number(d.max_profit || 0).toFixed(2)}</div>
+      <div class="d neg">Max Loss: Rs.${Number(d.max_loss_metric || 0).toFixed(2)}</div>
+    </div>
+    <div class="metric">
+      <div class="k">Est. Avg Margin</div>
+      <div class="v">Rs.${Number(d.estimated_avg_margin || 0).toFixed(2)}</div>
+      <div class="d">Avg Entry Capital Used</div>
+    </div>
+  `;
+
+  const daily = d.daily || [];
+  let calHtml = '<div class="cal">';
+  for (const row of daily) {
+    const cls = row.pnl > 0 ? 'win' : (row.pnl < 0 ? 'loss' : '');
+    const rCls = row.pnl >= 0 ? 'pos' : 'neg';
+    calHtml += `<div class="cal-cell ${cls}"><b>${row.date}</b><br><span class="${rCls}">Rs.${Number(row.pnl).toFixed(2)}</span><br><span style="color:#94a3b8;">Trades: ${row.trades}</span></div>`;
   }
-  const sessChanged = (st.active_session_date && st.active_session_date !== _lastSessDate);
-  if (cfg && (!_init || sessChanged)) {
-    document.getElementById('mode').value = cfg.mode || 'PAPER';
-    document.getElementById('index').value = cfg.index || 'NIFTY';
-    document.getElementById('lots').value = cfg.lots || 1;
-    document.getElementById('prev_close').value = cfg.prev_close;
-    document.getElementById('ref_line').value = cfg.ref_line;
-    document.getElementById('target_profit').value = cfg.target_profit ?? 0;
-    document.getElementById('max_loss').value = cfg.max_loss ?? 0;
-    document.getElementById('bt_target').value = cfg.target_profit ?? 0;
-    if (cfg.init_sl_pts !== undefined) document.getElementById('init_sl_pts').value = cfg.init_sl_pts;
-    if (cfg.trail_step_pts !== undefined) document.getElementById('trail_step_pts').value = cfg.trail_step_pts;
-    if (cfg.arm_time) document.getElementById('arm_time').value = cfg.arm_time;
-    if (cfg.open_time) document.getElementById('open_time').value = cfg.open_time;
-    if (cfg.close_time) document.getElementById('close_time').value = cfg.close_time;
-    if (cfg.upstox_api_key) document.getElementById('upstox_api_key').value = cfg.upstox_api_key;
-    if (cfg.upstox_api_secret) document.getElementById('upstox_api_secret').value = cfg.upstox_api_secret;
-    if (cfg.upstox_redirect_uri) document.getElementById('upstox_redirect_uri').value = cfg.upstox_redirect_uri;
-    if (cfg.upstox_access_token) document.getElementById('upstox_access_token').value = cfg.upstox_access_token;
-    document.getElementById('ce_instrument_key').value = cfg.ce_instrument_key || '';
-    document.getElementById('pe_instrument_key').value = cfg.pe_instrument_key || '';
-    _init = true;
-    _lastSessDate = st.active_session_date || _lastSessDate;
-  } else if (cfg) {
-    const ceEl = document.getElementById('ce_instrument_key');
-    const peEl = document.getElementById('pe_instrument_key');
-    if (document.activeElement !== ceEl && cfg.ce_instrument_key) {
-      ceEl.value = cfg.ce_instrument_key;
+  calHtml += '</div>';
+
+  let dayHtml = '';
+  for (const row of daily) {
+    const rCls = row.pnl >= 0 ? 'pos' : 'neg';
+    let tRows = '';
+    for (const tr of (row.trade_details || [])) {
+      const tCls = Number(tr.pnl) >= 0 ? 'pos' : 'neg';
+      tRows += `<tr>
+        <td>${tr.strike}</td>
+        <td>${tr.entry_time} @ ${tr.entry_price}</td>
+        <td>${tr.exit_time} @ ${tr.exit_price}</td>
+        <td>${tr.trail_sl}</td>
+        <td class="${tCls}">Rs.${Number(tr.pnl).toFixed(2)}</td>
+        <td>${tr.reason}</td>
+      </tr>`;
     }
-    if (document.activeElement !== peEl && cfg.pe_instrument_key) {
-      peEl.value = cfg.pe_instrument_key;
-    }
-  }
-  if (st.key_basis_note) {
-    document.getElementById('hdr_sub').innerText = st.key_basis_note;
-  }
-  if (cfg) {
-    const idxNow = (cfg.index || 'NIFTY').toUpperCase();
-    if (cfg.lot_size) _lotMap[idxNow] = Number(cfg.lot_size);
-    updateLotQtyUI();
-    syncModeBadge();
-    document.getElementById('m_ref').innerText = `09:15 Ref: ${Number(cfg.ref_line || 0).toFixed(2)}`;
-    document.getElementById('m_prev').innerText = `Prev Close: ${Number(cfg.prev_close || 0).toFixed(2)}`;
+    dayHtml += `<div class="day-box">
+      <div class="day-title">
+        <span>${row.date} &bull; Strike ${row.strike_used} &bull; Ref ${row.ref_used}</span>
+        <span class="${rCls}">Day P&amp;L: Rs.${Number(row.pnl).toFixed(2)} (Cum: Rs.${Number(row.cum_pnl).toFixed(2)})</span>
+      </div>
+      ${tRows ? `<table><thead><tr><th>Strike</th><th>Entry</th><th>Exit</th><th>Trail SL</th><th>P&amp;L</th><th>Reason</th></tr></thead><tbody>${tRows}</tbody></table>` : `<div style="font-size:11px; color:#94a3b8;">${row.exit_reason || 'No trades'}</div>`}
+    </div>`;
   }
 
-  const mEl = document.getElementById('m_margin');
-  const mSub = document.getElementById('m_margin_sub');
-  if (st.broker_margin !== null && st.broker_margin !== undefined) {
-    mEl.innerText = 'Rs.' + Number(st.broker_margin).toFixed(2);
-    mEl.className = 'v pos';
-    mSub.innerText = `Status: ${st.broker_margin_status || 'LIVE'}`;
-  } else {
-    mEl.innerText = '--';
-    mEl.className = 'v';
-    mSub.innerText = st.broker_margin_status === 'NO_TOKEN' ? 'Add Upstox Token' : (st.broker_margin_status || 'Verify Token');
-  }
-
-  const mktCode = st.market_status || 'CLOSED';
-  const mktEl = document.getElementById('b_mkt');
-  mktEl.innerText = mktCode === 'OPEN' ? 'MKT OPEN' : 'MKT CLOSED';
-  mktEl.className = 'badge ' + (mktCode === 'OPEN' ? 'running' : 'closed');
-
-  document.getElementById('b_src').innerText = st.data_source || 'UPSTOX_ONLY';
-  const runEl = document.getElementById('b_run');
-  runEl.innerText = st.running ? 'RUNNING' : (st.stopped_for_day ? 'DAY LOCKED' : 'STOPPED');
-  runEl.className = 'badge ' + (st.running ? 'running' : '');
-
-  const pnl = Number(st.total_pnl || 0);
-  const pnlEl = document.getElementById('m_pnl');
-  pnlEl.innerText = 'Rs.' + pnl.toFixed(2);
-  pnlEl.className = 'v ' + (pnl >= 0 ? 'pos' : 'neg');
-  const tStep = cfg ? (cfg.trail_step_pts ?? 0) : 0;
-  const tDisp = cfg ? (cfg.target_profit ?? 0) : 0;
-  const mDisp = cfg ? (cfg.max_loss ?? 0) : 0;
-  document.getElementById('m_pnl_sub').innerText = st.stop_reason ? st.stop_reason : `Tgt Rs.${tDisp} | SL Rs.${mDisp} | Trail ${tStep}pt`;
-
-  const posEl = document.getElementById('m_pos');
-  posEl.innerText = st.position || 'NONE';
-  posEl.className = 'v ' + (st.position === 'CE' ? 'pos' : (st.position === 'PE' ? 'neg' : ''));
-  const tsl = Number(st.trail_sl_price || 0);
-  document.getElementById('m_ent').innerText = st.position
-    ? `Ent ${Number(st.entry_price).toFixed(2)} | LTP ${Number(st.current_option_ltp).toFixed(2)} | TrailSL ${tsl.toFixed(2)}`
-    : (st.pending_side ? `Next Open -> ${st.pending_side}` : 'No active leg');
-
-  document.getElementById('m_spot').innerText = Number(st.index_ltp || 0).toFixed(2);
-  document.getElementById('m_strike').innerText = st.fixed_strike || '-';
-  if (st.token_status) setTokenBadge(st.token_status, st.token_user || '');
-
-  const q = (document.getElementById('log_q').value || '').toLowerCase();
-  const lines = (st.logs || []).filter(l => !q || l.toLowerCase().includes(q));
-  document.getElementById('console').innerHTML = lines.length ? lines.map(l => `<div class="c-line">${l}</div>`).join('') : '<div style="color:#64748b;">Ready...</div>';
+  document.getElementById('bt_details').innerHTML = calHtml + dayHtml;
 }
-async function pollStatus() {
+
+async function poll() {
   try {
     const r = await fetch('/api/status');
-    const d = await r.json();
-    renderState(d.state, d.config, d.lot_sizes);
+    const data = await r.json();
+    const c = data.config || {};
+    const s = data.state || {};
+    if (data.lot_sizes) _lotMap = data.lot_sizes;
+
+    if (!_init) {
+      _init = true;
+      document.getElementById('mode').value = c.mode || 'PAPER';
+      document.getElementById('index').value = c.index || 'NIFTY';
+      document.getElementById('lots').value = c.lots || 1;
+      document.getElementById('prev_close').value = c.prev_close ?? 25648.45;
+      document.getElementById('ref_line').value = c.ref_line ?? 25598.25;
+      document.getElementById('target_profit').value = c.target_profit ?? 0;
+      document.getElementById('max_loss').value = c.max_loss ?? 0;
+      document.getElementById('init_sl_pts').value = c.init_sl_pts ?? 0;
+      document.getElementById('trail_step_pts').value = c.trail_step_pts ?? 0;
+      document.getElementById('arm_time').value = c.arm_time || '09:00';
+      document.getElementById('open_time').value = c.open_time || '09:15';
+      document.getElementById('close_time').value = c.close_time || '15:25';
+      document.getElementById('upstox_api_key').value = c.upstox_api_key || '';
+      document.getElementById('upstox_api_secret').value = c.upstox_api_secret || '';
+      document.getElementById('upstox_access_token').value = c.upstox_access_token || '';
+      document.getElementById('ce_instrument_key').value = c.ce_instrument_key || '';
+      document.getElementById('pe_instrument_key').value = c.pe_instrument_key || '';
+      document.getElementById('upstox_redirect_uri').value = c.upstox_redirect_uri || 'https://127.0.0.1/callback';
+      syncBtTgt();
+    } else {
+      if (c.ce_instrument_key && !document.getElementById('ce_instrument_key').value) {
+        document.getElementById('ce_instrument_key').value = c.ce_instrument_key;
+      }
+      if (c.pe_instrument_key && !document.getElementById('pe_instrument_key').value) {
+        document.getElementById('pe_instrument_key').value = c.pe_instrument_key;
+      }
+      if (s.active_session_date && _lastSessDate && s.active_session_date !== _lastSessDate) {
+        document.getElementById('prev_close').value = c.prev_close;
+        document.getElementById('ref_line').value = c.ref_line;
+        if (c.ce_instrument_key) document.getElementById('ce_instrument_key').value = c.ce_instrument_key;
+        if (c.pe_instrument_key) document.getElementById('pe_instrument_key').value = c.pe_instrument_key;
+      }
+    }
+    if (s.active_session_date) _lastSessDate = s.active_session_date;
+
+    updateLotQtyUI();
+    syncModeBadge();
+    setTokenBadge(s.token_status || 'UNVERIFIED', s.token_user || '');
+
+    const mkt = s.market_status || 'CLOSED';
+    const bm = document.getElementById('b_mkt');
+    bm.className = 'badge ' + (mkt === 'OPEN' ? 'running' : 'closed');
+    bm.innerText = 'MARKET ' + mkt;
+
+    const br = document.getElementById('b_run');
+    br.className = 'badge ' + (s.running ? 'running' : '');
+    br.innerText = s.running ? 'RUNNING' : 'STOPPED';
+
+    document.getElementById('b_src').innerText = s.data_source || 'UPSTOX_ONLY';
+
+    const pnl = Number(s.total_pnl || 0);
+    const mp = document.getElementById('m_pnl');
+    mp.className = 'v ' + (pnl >= 0 ? 'pos' : 'neg');
+    mp.innerText = `Rs.${pnl.toFixed(2)}`;
+    document.getElementById('m_pnl_sub').innerText = `Tgt Rs.${c.target_profit || 0} | SL Rs.${c.max_loss || 0} | Trail ${c.trail_step_pts || 0}pt`;
+
+    const mgEl = document.getElementById('m_margin');
+    if (s.broker_margin !== null && s.broker_margin !== undefined) {
+      mgEl.innerText = `Rs.${Number(s.broker_margin).toFixed(2)}`;
+      document.getElementById('m_margin_sub').innerText = `Status: ${s.broker_margin_status || 'LIVE'}`;
+    } else {
+      mgEl.innerText = '--';
+      document.getElementById('m_margin_sub').innerText = `Status: ${s.broker_margin_status || 'NOT_LOADED'}`;
+    }
+
+    document.getElementById('m_pos').innerText = s.position || 'NONE';
+    document.getElementById('m_ent').innerText = s.position ? `Entry @ ${Number(s.entry_price || 0).toFixed(2)}` : '09:15 Open → 1m Flip';
+    document.getElementById('m_spot').innerText = Number(s.index_ltp || 0).toFixed(2);
+    document.getElementById('m_ref').innerText = `09:15 Ref: ${Number(c.ref_line || 0).toFixed(2)}`;
+    document.getElementById('m_strike').innerText = s.fixed_strike || '--';
+    document.getElementById('m_prev').innerText = `Prev Close: ${Number(c.prev_close || 0).toFixed(2)}`;
+
+    const q = (document.getElementById('log_q').value || '').toLowerCase();
+    const logs = (s.logs || []).filter(x => !q || x.toLowerCase().includes(q));
+    document.getElementById('console').innerHTML = logs.map(x => `<div class="c-line">${x}</div>`).join('');
   } catch (e) {}
 }
-setInterval(pollStatus, 2000);
-pollStatus();
+
+poll();
+setInterval(poll, 3000);
 </script>
 </body>
 </html>
