@@ -310,58 +310,93 @@ def _load_instruments(idx):
     return rows
 
 
+def _detect_opt_side(r):
+    it = (r.get("instrument_type") or r.get("option_type") or "").strip().upper()
+    if it in ("CE", "PE"):
+        return it
+    tsym = (r.get("tradingsymbol") or "").strip().upper()
+    if tsym.endswith("CE"):
+        return "CE"
+    if tsym.endswith("PE"):
+        return "PE"
+    return ""
+
+
+def _parse_strike_val(r):
+    for k in ("strike", "strike_price", "strikeprice", "strike_val"):
+        val = (r.get(k) or "").strip()
+        if val:
+            try:
+                return float(val)
+            except Exception:
+                pass
+    return None
+
+
+def _parse_exp_date(r):
+    for k in ("expiry", "expiry_date", "exp_date"):
+        raw = (r.get(k) or "").strip()[:10]
+        if raw:
+            for fmt in ("%Y-%m-%d", "%d-%m-%Y", "%d/%m/%Y"):
+                try:
+                    return datetime.strptime(raw, fmt).date()
+                except Exception:
+                    pass
+    return None
+
+
 def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
     idx = norm_idx(idx)
     strike_num = float(strike)
     anchor_d = ref_date or ist_now().date()
     rows = _load_instruments(idx)
-    name_targets = {
-        "NIFTY": {"NIFTY"},
-        "BANKNIFTY": {"BANKNIFTY"},
-        "SENSEX": {"SENSEX", "BSX"},
-    }[idx]
-    seg_targets = {"NSE_FO", "NFO", "FO"} if idx in ("NIFTY", "BANKNIFTY") else {"BSE_FO", "BFO", "FO"}
 
-    for strict_seg, check_exp in ((True, True), (False, True), (False, False)):
+    # Pass 1: Match index/symbol + strike + expiry >= anchor_d
+    # Pass 2: Match strike + expiry >= anchor_d (any option row for that strike)
+    # Pass 3: Match strike across all expiries (nearest >= anchor_d or latest available)
+    for mode in ("strict", "strike_future", "any_strike"):
         candidates = []
         for r in rows:
-            seg = (r.get("exchange") or r.get("segment") or r.get("instrument_key", "").split("|")[0]).strip().upper()
-            if strict_seg and seg and seg not in seg_targets:
+            side = _detect_opt_side(r)
+            if side not in ("CE", "PE"):
                 continue
-            inst_type = (r.get("instrument_type") or r.get("option_type") or "").strip().upper()
-            if inst_type not in ("CE", "PE"):
+            st_val = _parse_strike_val(r)
+            if st_val is None or abs(st_val - strike_num) > 0.05:
                 continue
-            sym_name = (r.get("name") or r.get("underlying_symbol") or r.get("asset_symbol") or "").strip().upper()
-            tsym = (r.get("tradingsymbol") or "").strip().upper()
-            if sym_name not in name_targets and not tsym.startswith(idx):
-                continue
-            try:
-                st_val = float(r.get("strike") or r.get("strike_price") or 0)
-            except Exception:
-                continue
-            if abs(st_val - strike_num) > 0.05:
-                continue
-            exp_raw = (r.get("expiry") or "").strip()[:10]
-            try:
-                exp_dt = datetime.strptime(exp_raw, "%Y-%m-%d").date()
-            except Exception:
-                continue
-            if check_exp and exp_dt < anchor_d:
-                continue
-            candidates.append((exp_dt, inst_type, r))
+
+            if mode == "strict":
+                sym_name = (r.get("name") or r.get("underlying_symbol") or r.get("asset_symbol") or "").strip().upper()
+                tsym = (r.get("tradingsymbol") or "").strip().upper()
+                ikey = (r.get("instrument_key") or "").strip().upper()
+                if idx == "NIFTY":
+                    matched = (sym_name == "NIFTY" or tsym.startswith("NIFTY")) and not sym_name.startswith("BANKNIFTY") and not tsym.startswith("BANKNIFTY") and not sym_name.startswith("FINNIFTY") and not tsym.startswith("FINNIFTY") and not sym_name.startswith("MIDCPNIFTY") and not tsym.startswith("MIDCPNIFTY")
+                elif idx == "BANKNIFTY":
+                    matched = (sym_name == "BANKNIFTY" or tsym.startswith("BANKNIFTY"))
+                else:
+                    matched = (sym_name in ("SENSEX", "BSX") or tsym.startswith("SENSEX") or "SENSEX" in ikey)
+                if not matched:
+                    continue
+
+            exp_dt = _parse_exp_date(r)
+            if mode in ("strict", "strike_future"):
+                if exp_dt is None or exp_dt < anchor_d:
+                    continue
+            candidates.append((exp_dt or datetime(2099, 12, 31).date(), side, r))
 
         if candidates:
-            if check_exp:
-                nearest_exp = min(x[0] for x in candidates)
-            else:
-                future_exps = [x[0] for x in candidates if x[0] >= anchor_d]
-                nearest_exp = min(future_exps) if future_exps else max(x[0] for x in candidates)
+            future_exps = [x[0] for x in candidates if x[0] >= anchor_d]
+            chosen_exp = min(future_exps) if future_exps else max(x[0] for x in candidates)
 
-            ce_row = next((x[2] for x in candidates if x[0] == nearest_exp and x[1] == "CE"), None)
-            pe_row = next((x[2] for x in candidates if x[0] == nearest_exp and x[1] == "PE"), None)
+            ce_row = next((x[2] for x in candidates if x[0] == chosen_exp and x[1] == "CE"), None)
+            pe_row = next((x[2] for x in candidates if x[0] == chosen_exp and x[1] == "PE"), None)
 
-            ce_key = (ce_row.get("instrument_key") or "").strip() if ce_row else ""
-            pe_key = (pe_row.get("instrument_key") or "").strip() if pe_row else ""
+            if not ce_row:
+                ce_row = next((x[2] for x in candidates if x[1] == "CE"), None)
+            if not pe_row:
+                pe_row = next((x[2] for x in candidates if x[1] == "PE"), None)
+
+            ce_key = (ce_row.get("instrument_key") or ce_row.get("token") or "").strip() if ce_row else ""
+            pe_key = (pe_row.get("instrument_key") or pe_row.get("token") or "").strip() if pe_row else ""
             ce_sym = (ce_row.get("tradingsymbol") or "").strip() if ce_row else ""
             pe_sym = (pe_row.get("tradingsymbol") or "").strip() if pe_row else ""
 
@@ -369,9 +404,14 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
             for src_row in (ce_row, pe_row):
                 if src_row:
                     raw_lot = (src_row.get("lot_size") or "").strip()
-                    if raw_lot.isdigit() and int(raw_lot) > 0:
-                        pulled_lot = int(raw_lot)
-                        break
+                    if raw_lot:
+                        try:
+                            lv = int(float(raw_lot))
+                            if lv > 0:
+                                pulled_lot = lv
+                                break
+                        except Exception:
+                            pass
 
             if apply_to_cfg:
                 LOT_SIZES[idx] = pulled_lot
@@ -384,8 +424,8 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
                 st["pe_symbol"] = pe_sym
 
             return {
-                "ok": bool(ce_key and pe_key),
-                "expiry": nearest_exp.strftime("%Y-%m-%d"),
+                "ok": bool(ce_key or pe_key),
+                "expiry": chosen_exp.strftime("%Y-%m-%d"),
                 "lot_size": pulled_lot,
                 "ce_instrument_key": ce_key,
                 "pe_instrument_key": pe_key,
@@ -919,10 +959,6 @@ def api_bt_csv():
 
 @app.route("/api/backtest", methods=["POST"])
 def api_bt():
-    """
-    Real historical backtest using Upstox 1m candles (or imported CSV 1m candles).
-    Never invents synthetic prices when real option 1m candles are unavailable.
-    """
     try:
         b = request.get_json(force=True) or {}
         if "index" in b and b.get("index"):
