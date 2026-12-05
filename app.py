@@ -28,12 +28,15 @@ cfg = {
     "ref_line": 25598.25,
     "target_profit": 0.0,
     "max_loss": 0.0,
-    "init_sl_pts": 10.0,
-    "trail_step_pts": 5.0,
+    "init_sl_pts": 0.0,
+    "trail_step_pts": 0.0,
     "arm_time": "09:00",
     "open_time": "09:15",
     "close_time": "15:25",
-    "upstox_access_token": "",
+    "upstox_api_key": os.environ.get("UPSTOX_API_KEY", ""),
+    "upstox_api_secret": os.environ.get("UPSTOX_API_SECRET", ""),
+    "upstox_redirect_uri": os.environ.get("UPSTOX_REDIRECT_URI", "https://127.0.0.1/callback"),
+    "upstox_access_token": os.environ.get("UPSTOX_ACCESS_TOKEN", ""),
     "ce_instrument_key": "",
     "pe_instrument_key": "",
 }
@@ -99,7 +102,7 @@ def is_market_open(now_dt=None):
 
 def add_log(m):
     st["logs"].insert(0, f"[{ist_now().strftime('%H:%M:%S')}] {m}")
-    st["logs"] = st["logs"][:140]
+    st["logs"] = st["logs"][:160]
 
 
 def norm_idx(idx):
@@ -179,6 +182,51 @@ def validate_upstox_token(token):
         st["token_user"] = ""
         add_log(f"Token check failed: {e}")
         return {"valid": False, "status": "INVALID", "message": str(e)}
+
+
+def place_upstox_order(side_side, transaction_type, qty):
+    if (cfg.get("mode") or "PAPER").upper() != "LIVE":
+        return True, "PAPER_MODE"
+    tok = (cfg.get("upstox_access_token") or "").strip()
+    inst_key = (cfg.get("ce_instrument_key") if side_side == "CE" else cfg.get("pe_instrument_key") or "").strip()
+    if not tok:
+        add_log("LIVE order blocked: Access Token missing")
+        return False, "NO_TOKEN"
+    if not inst_key:
+        add_log(f"LIVE order blocked: {side_side} instrument key missing")
+        return False, "NO_INST_KEY"
+
+    payload = {
+        "quantity": int(qty),
+        "product": "I",
+        "validity": "DAY",
+        "price": 0,
+        "tag": "FLIPCORE",
+        "instrument_token": inst_key,
+        "order_type": "MARKET",
+        "transaction_type": transaction_type,
+        "disclosed_quantity": 0,
+        "trigger_price": 0,
+        "is_amo": False,
+    }
+    headers = {
+        "Authorization": f"Bearer {tok}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
+    try:
+        resp = requests.post("https://api.upstox.com/v2/order/place", json=payload, headers=headers, timeout=8)
+        body = resp.json() if resp.content else {}
+        if resp.status_code in (200, 201) and (body.get("status") == "success" or (body.get("data") or {}).get("order_id")):
+            oid = (body.get("data") or {}).get("order_id") or "OK"
+            add_log(f"LIVE UPSTOX ORDER SUCCESS: {transaction_type} {side_side} Qty={qty} OrderID={oid}")
+            return True, oid
+        err_detail = body.get("message") or (body.get("errors") or [{}])[0].get("message") or f"HTTP {resp.status_code}"
+        add_log(f"LIVE UPSTOX ORDER FAILED ({transaction_type} {side_side} Qty={qty}): {err_detail}")
+        return False, err_detail
+    except Exception as e:
+        add_log(f"LIVE UPSTOX ORDER ERROR: {e}")
+        return False, str(e)
 
 
 def _load_instruments(idx):
@@ -344,7 +392,9 @@ def _extract_0915_close(cs, fallback_ref):
     return round(float(fallback_ref), 2), False
 
 
-def _lock_day(reason_tag, capped_pnl):
+def _lock_day(reason_tag, capped_pnl, qty):
+    if st["position"] in ("CE", "PE"):
+        place_upstox_order(st["position"], "SELL", qty)
     st["realized_pnl"] = round(float(capped_pnl), 2)
     st["unrealized_pnl"] = 0.0
     st["total_pnl"] = round(float(capped_pnl), 2)
@@ -405,6 +455,7 @@ def step_engine_if_due():
 
             st["current_option_ltp"] = cur_px
             if st["trail_sl_price"] > 0 and cur_px <= st["trail_sl_price"]:
+                place_upstox_order(st["position"], "SELL", qty)
                 leg_pnl = round((st["trail_sl_price"] - st["entry_price"]) * qty, 2)
                 st["realized_pnl"] = round(st["realized_pnl"] + leg_pnl, 2)
                 st["unrealized_pnl"] = 0.0
@@ -428,10 +479,10 @@ def step_engine_if_due():
         tgt = abs(float(cfg.get("target_profit") or 0.0))
         ml = -abs(float(cfg.get("max_loss") or 0.0))
         if tgt > 0 and st["total_pnl"] >= tgt:
-            _lock_day("Target Hit", tgt)
+            _lock_day("Target Hit", tgt, qty)
             return
         if ml < 0 and st["total_pnl"] <= ml:
-            _lock_day("Max Loss Hit", ml)
+            _lock_day("Max Loss Hit", ml, qty)
             return
 
         if st["pending_side"]:
@@ -441,15 +492,17 @@ def step_engine_if_due():
             if st["position"] and st["position"] != side:
                 flip_pnl = round(st["realized_pnl"] + st["unrealized_pnl"], 2)
                 if tgt > 0 and flip_pnl >= tgt:
-                    _lock_day("Target Hit on Flip", tgt)
+                    _lock_day("Target Hit on Flip", tgt, qty)
                     return
                 if ml < 0 and flip_pnl <= ml:
-                    _lock_day("Max Loss Hit on Flip", ml)
+                    _lock_day("Max Loss Hit on Flip", ml, qty)
                     return
+                place_upstox_order(st["position"], "SELL", qty)
                 st["realized_pnl"] = flip_pnl
                 st["unrealized_pnl"] = 0.0
                 st["total_pnl"] = flip_pnl
                 add_log(f"EXIT {st['position']} @ {st['current_option_ltp']:.2f} -> Flip {side} (Cum P&L Rs.{flip_pnl:.2f})")
+            place_upstox_order(side, "BUY", qty)
             st["position"] = side
             st["entry_price"] = opt_p
             st["peak_price"] = opt_p
@@ -552,9 +605,71 @@ def api_status():
     return jsonify({"config": cfg, "state": st, "lot_sizes": LOT_SIZES})
 
 
+@app.route("/api/upstox/auth-url", methods=["POST"])
+def api_upstox_auth_url():
+    b = request.get_json(force=True) or {}
+    api_key = str(b.get("upstox_api_key") or cfg.get("upstox_api_key") or "").strip()
+    redirect_uri = str(b.get("upstox_redirect_uri") or cfg.get("upstox_redirect_uri") or "https://127.0.0.1/callback").strip()
+    if api_key:
+        cfg["upstox_api_key"] = api_key
+    if redirect_uri:
+        cfg["upstox_redirect_uri"] = redirect_uri
+    if not cfg.get("upstox_api_key"):
+        return jsonify({"ok": False, "error": "Upstox API Key required"})
+    auth_url = (
+        f"https://api.upstox.com/v2/login/authorization/dialog"
+        f"?response_type=code&client_id={requests.utils.quote(cfg['upstox_api_key'], safe='')}"
+        f"&redirect_uri={requests.utils.quote(cfg['upstox_redirect_uri'], safe='')}"
+    )
+    add_log("Generated Upstox OAuth Login URL")
+    return jsonify({"ok": True, "auth_url": auth_url})
+
+
+@app.route("/api/upstox/exchange-code", methods=["POST"])
+def api_upstox_exchange_code():
+    b = request.get_json(force=True) or {}
+    code = str(b.get("code") or "").strip()
+    api_key = str(b.get("upstox_api_key") or cfg.get("upstox_api_key") or "").strip()
+    api_secret = str(b.get("upstox_api_secret") or cfg.get("upstox_api_secret") or "").strip()
+    redirect_uri = str(b.get("upstox_redirect_uri") or cfg.get("upstox_redirect_uri") or "https://127.0.0.1/callback").strip()
+    if not (code and api_key and api_secret):
+        return jsonify({"ok": False, "error": "API Key, API Secret, and Auth Code required"})
+    try:
+        r = requests.post(
+            "https://api.upstox.com/v2/login/authorization/token",
+            data={
+                "code": code,
+                "client_id": api_key,
+                "client_secret": api_secret,
+                "redirect_uri": redirect_uri,
+                "grant_type": "authorization_code",
+            },
+            headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"},
+            timeout=8,
+        )
+        r.raise_for_status()
+        data = r.json() or {}
+        tok = str(data.get("access_token") or "").strip()
+        if not tok:
+            return jsonify({"ok": False, "error": "No access_token in response"})
+        cfg["upstox_api_key"] = api_key
+        cfg["upstox_api_secret"] = api_secret
+        cfg["upstox_redirect_uri"] = redirect_uri
+        cfg["upstox_access_token"] = tok
+        v = validate_upstox_token(tok)
+        return jsonify({"ok": True, "access_token": tok, "token_status": v.get("status"), "user": v.get("user", "")})
+    except Exception as e:
+        add_log(f"Code exchange failed: {e}")
+        return jsonify({"ok": False, "error": str(e)})
+
+
 @app.route("/api/verify-token", methods=["POST"])
 def api_verify_token():
     b = request.get_json(force=True) or {}
+    if "upstox_api_key" in b:
+        cfg["upstox_api_key"] = str(b.get("upstox_api_key") or "").strip()
+    if "upstox_api_secret" in b:
+        cfg["upstox_api_secret"] = str(b.get("upstox_api_secret") or "").strip()
     tok = str(b.get("upstox_access_token") or cfg.get("upstox_access_token") or "").strip()
     cfg["upstox_access_token"] = tok
     res = validate_upstox_token(tok)
@@ -607,7 +722,13 @@ def api_resolve_keys():
 def api_cfg():
     b = request.get_json(force=True) or {}
     old_idx = norm_idx(cfg["index"])
-    for k in ["mode", "index", "timeframe_min", "lots", "prev_close", "ref_line", "target_profit", "max_loss", "init_sl_pts", "trail_step_pts", "arm_time", "open_time", "close_time", "upstox_access_token", "ce_instrument_key", "pe_instrument_key"]:
+    for k in [
+        "mode", "index", "timeframe_min", "lots", "prev_close", "ref_line",
+        "target_profit", "max_loss", "init_sl_pts", "trail_step_pts",
+        "arm_time", "open_time", "close_time",
+        "upstox_api_key", "upstox_api_secret", "upstox_redirect_uri",
+        "upstox_access_token", "ce_instrument_key", "pe_instrument_key",
+    ]:
         if k in b:
             cfg[k] = b[k]
     cfg["index"] = norm_idx(cfg["index"])
@@ -619,8 +740,8 @@ def api_cfg():
     raw_ml = float(cfg.get("max_loss") if cfg.get("max_loss") is not None else 0.0)
     cfg["target_profit"] = round(abs(raw_tgt), 2) if raw_tgt != 0 else 0.0
     cfg["max_loss"] = round(-abs(raw_ml), 2) if raw_ml != 0 else 0.0
-    cfg["init_sl_pts"] = round(abs(float(cfg.get("init_sl_pts") if cfg.get("init_sl_pts") is not None else 10.0)), 2)
-    cfg["trail_step_pts"] = round(abs(float(cfg.get("trail_step_pts") if cfg.get("trail_step_pts") is not None else 5.0)), 2)
+    cfg["init_sl_pts"] = round(abs(float(cfg.get("init_sl_pts") if cfg.get("init_sl_pts") is not None else 0.0)), 2)
+    cfg["trail_step_pts"] = round(abs(float(cfg.get("trail_step_pts") if cfg.get("trail_step_pts") is not None else 0.0)), 2)
     st["fixed_strike"] = get_strike(cfg["prev_close"], cfg["index"])
     st["index_ltp"] = cfg["ref_line"]
     if cfg.get("upstox_access_token"):
@@ -648,10 +769,16 @@ def api_cfg():
 def api_ctrl(cmd):
     mkt_open, mkt_code = is_market_open()
     st["market_status"] = mkt_code
+    qty = max(1, int(cfg.get("lots") or 1)) * get_lot_size(cfg.get("index"))
     if cmd == "start":
         if st["stopped_for_day"]:
             add_log("Day is locked (Target/SL hit). Use RESET DAY for a new session.")
             return jsonify({"status": "locked", "running": False, "state": st, "config": cfg})
+        if (cfg.get("mode") or "PAPER").upper() == "LIVE" and st.get("token_status") != "VALID":
+            if cfg.get("upstox_access_token"):
+                validate_upstox_token(cfg["upstox_access_token"])
+            if st.get("token_status") != "VALID":
+                add_log("LIVE start warning: Verify Upstox Access Token before placing real orders.")
         if not mkt_open:
             st["running"] = False
             add_log(f"Start blocked: Market is {mkt_code} (Session runs 09:00 arm / 09:15 open to {cfg['close_time']}). Backtest works anytime.")
@@ -667,7 +794,8 @@ def api_ctrl(cmd):
         add_log(f"Started in {cfg['mode']} mode ({cfg['index']} Lot={cfg['lot_size']} Strike {st['fixed_strike']} Ref={cfg['ref_line']:.2f} TrailStep={cfg['trail_step_pts']:.2f}pts)")
         step_engine_if_due()
     elif cmd == "stop":
-        if st["position"]:
+        if st["position"] in ("CE", "PE"):
+            place_upstox_order(st["position"], "SELL", qty)
             st["realized_pnl"] = round(st["realized_pnl"] + st["unrealized_pnl"], 2)
             st["unrealized_pnl"] = 0.0
             st["position"] = None
