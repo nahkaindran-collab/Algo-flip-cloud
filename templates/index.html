@@ -60,6 +60,7 @@
   .v-badge { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; border: 1px solid #334155; background: var(--surface2); color: #cbd5e1; }
   .v-badge.valid { background: var(--green-bg); border-color: #22c55e; color: #4ade80; }
   .v-badge.invalid { background: var(--red-bg); border-color: #ef4444; color: #f87171; }
+  .auth-strip { margin-top: 10px; padding: 10px; border-radius: 11px; background: #090f1d; border: 1px dashed #283858; font-size: 12px; }
   .bt-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
   @media (max-width: 580px) { .bt-row { grid-template-columns: 1fr 1fr; } .bt-row button { grid-column: 1 / -1; } }
   .bt-summary { margin-top: 10px; padding: 11px 13px; border-radius: 11px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; }
@@ -82,7 +83,7 @@
   <div class="header">
     <div>
       <h1>FlipCore Algo Terminal</h1>
-      <p>Arm 09:00 &bull; Open 09:15 IST &bull; Custom Trail SL (0&ndash;1000 pts) &amp; Exact Custom Target/MaxLoss</p>
+      <p>Arm 09:00 &bull; Open 09:15 IST &bull; LIVE + PAPER + Real Historical Backtest</p>
     </div>
     <div class="badges">
       <span id="b_mode" class="badge paper">PAPER</span>
@@ -96,7 +97,7 @@
     <div class="metric">
       <div class="k">Day P&amp;L</div>
       <div id="m_pnl" class="v pos">Rs.0.00</div>
-      <div id="m_pnl_sub" class="d">Tgt Rs.0 | SL Rs.0 | Trail 5pt</div>
+      <div id="m_pnl_sub" class="d">Tgt Rs.0 | SL Rs.0 | Trail 0pt</div>
     </div>
     <div class="metric">
       <div class="k">Active Position</div>
@@ -152,8 +153,8 @@
       <div><label>Reference Line (09:15 1m Close)</label><input id="ref_line" type="number" step="0.05" value="25598.25"></div>
       <div><label>Overall Target (Rs., 0 = Off)</label><input id="target_profit" type="number" step="0.01" min="0" value="0" placeholder="e.g. 1000, 1250, 1270" onchange="syncBtTgt()"></div>
       <div><label>Overall Max Loss (Rs., 0 = Off)</label><input id="max_loss" type="number" step="0.01" value="0" placeholder="e.g. -1270 or 1270"></div>
-      <div><label>Initial SL (0&ndash;1000 Pts)</label><input id="init_sl_pts" type="number" step="0.05" min="0" max="1000" value="10" placeholder="0 to 1000"></div>
-      <div><label>Trail SL Step (0&ndash;1000 Pts)</label><input id="trail_step_pts" type="number" step="0.05" min="0" max="1000" value="5" placeholder="Any pts 0-1000"></div>
+      <div><label>Initial SL (0&ndash;1000 Pts)</label><input id="init_sl_pts" type="number" step="0.05" min="0" max="1000" value="0" placeholder="0 to 1000"></div>
+      <div><label>Trail SL Step (0&ndash;1000 Pts)</label><input id="trail_step_pts" type="number" step="0.05" min="0" max="1000" value="0" placeholder="Any pts 0-1000"></div>
       <div><label>Arm Time (IST)</label><input id="arm_time" type="text" value="09:00"></div>
       <div><label>Market Open (IST)</label><input id="open_time" type="text" value="09:15"></div>
       <div><label>Auto Close (IST)</label><input id="close_time" type="text" value="15:25"></div>
@@ -162,24 +163,49 @@
     <div class="token-box">
       <div class="token-top">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span style="font-size:12px; font-weight:800; color:#93c5fd;">UPSTOX BROKER ACCESS &amp; OPTION KEYS</span>
+          <span style="font-size:12px; font-weight:800; color:#93c5fd;">UPSTOX API KEY, SECRET, ACCESS TOKEN &amp; OPTION KEYS</span>
           <span id="token_badge" class="v-badge">Unverified</span>
         </div>
         <div class="badges">
           <button class="btn-ghost" onclick="verifyToken()">VERIFY TOKEN ✓</button>
+          <button class="btn-ghost" onclick="getAuthUrl()">GET LOGIN URL</button>
           <button class="btn-ghost" onclick="pullKeys()">FETCH CE/PE KEYS</button>
         </div>
       </div>
+
       <div class="grid-4">
+        <div>
+          <label>Upstox API Key</label>
+          <input id="upstox_api_key" type="text" placeholder="Enter Upstox API Key">
+        </div>
+        <div>
+          <label>Upstox API Secret</label>
+          <div class="token-wrap">
+            <input id="upstox_api_secret" type="password" placeholder="Enter Upstox API Secret">
+            <button type="button" class="eye-btn" onclick="toggleVis('upstox_api_secret')" title="Show / Hide Secret">👁️</button>
+          </div>
+        </div>
         <div style="grid-column: span 2;">
           <label>Upstox Access Token</label>
           <div class="token-wrap">
-            <input id="upstox_access_token" type="password" placeholder="Paste Upstox Bearer Token" oninput="onTokenInput()">
-            <button type="button" class="eye-btn" onclick="toggleTokenVis()" title="Show / Hide Token">👁️</button>
+            <input id="upstox_access_token" type="password" placeholder="Paste Upstox Bearer Access Token" oninput="onTokenInput()">
+            <button type="button" class="eye-btn" onclick="toggleVis('upstox_access_token')" title="Show / Hide Token">👁️</button>
           </div>
         </div>
         <div><label>CE Instrument Key</label><input id="ce_instrument_key" type="text" placeholder="Auto CE key"></div>
         <div><label>PE Instrument Key</label><input id="pe_instrument_key" type="text" placeholder="Auto PE key"></div>
+        <div style="grid-column: span 2;">
+          <label>Redirect URL (for OAuth Login)</label>
+          <input id="upstox_redirect_uri" type="text" value="https://127.0.0.1/callback">
+        </div>
+      </div>
+
+      <div class="auth-strip">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <input id="oauth_code" type="text" placeholder="Paste OAuth redirect ?code=... here (optional)" style="flex:1; min-width:200px; padding:7px 10px; font-size:12px;">
+          <button type="button" class="btn-ghost" onclick="exchangeCode()">EXCHANGE CODE &rarr; TOKEN</button>
+        </div>
+        <div id="auth_url_box" style="margin-top:6px; color:#94a3b8; word-break:break-all;"></div>
       </div>
     </div>
 
@@ -237,8 +263,8 @@ function onIndexChange() {
   updateLotQtyUI();
   syncNow();
 }
-function toggleTokenVis() {
-  const inp = document.getElementById('upstox_access_token');
+function toggleVis(id) {
+  const inp = document.getElementById(id);
   inp.type = (inp.type === 'password') ? 'text' : 'password';
 }
 function setTokenBadge(status, user='') {
@@ -263,17 +289,52 @@ function onTokenInput() {
   }
   _verifyTimer = setTimeout(() => { verifyToken(true); }, 700);
 }
+async function getAuthUrl() {
+  const r = await fetch('/api/upstox/auth-url', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      upstox_api_key: document.getElementById('upstox_api_key').value.trim(),
+      upstox_redirect_uri: document.getElementById('upstox_redirect_uri').value.trim()
+    })
+  });
+  const d = await r.json();
+  if (!d.ok) { toast(d.error || 'Enter API Key first'); return; }
+  document.getElementById('auth_url_box').innerHTML = `Login URL: <a href="${d.auth_url}" target="_blank" style="color:#60a5fa;">${d.auth_url}</a>`;
+  toast('Login URL generated');
+}
+async function exchangeCode() {
+  const r = await fetch('/api/upstox/exchange-code', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      code: document.getElementById('oauth_code').value.trim(),
+      upstox_api_key: document.getElementById('upstox_api_key').value.trim(),
+      upstox_api_secret: document.getElementById('upstox_api_secret').value.trim(),
+      upstox_redirect_uri: document.getElementById('upstox_redirect_uri').value.trim()
+    })
+  });
+  const d = await r.json();
+  if (!d.ok) { toast(d.error || 'Token exchange failed'); return; }
+  document.getElementById('upstox_access_token').value = d.access_token;
+  setTokenBadge(d.token_status || 'VALID', d.user || '');
+  toast('Access Token received & verified ✓');
+}
 async function verifyToken(silent=false) {
   const tok = document.getElementById('upstox_access_token').value.trim();
   if (!tok) {
     setTokenBadge('EMPTY');
-    if (!silent) toast('Enter Upstox token first');
+    if (!silent) toast('Enter Upstox Access Token first');
     return;
   }
   const r = await fetch('/api/verify-token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ upstox_access_token: tok })
+    body: JSON.stringify({
+      upstox_api_key: document.getElementById('upstox_api_key').value.trim(),
+      upstox_api_secret: document.getElementById('upstox_api_secret').value.trim(),
+      upstox_access_token: tok
+    })
   });
   const d = await r.json();
   setTokenBadge(d.status, d.user || '');
@@ -357,6 +418,9 @@ async function saveCfg() {
     arm_time: document.getElementById('arm_time').value.trim() || '09:00',
     open_time: document.getElementById('open_time').value.trim() || '09:15',
     close_time: document.getElementById('close_time').value.trim() || '15:25',
+    upstox_api_key: document.getElementById('upstox_api_key').value.trim(),
+    upstox_api_secret: document.getElementById('upstox_api_secret').value.trim(),
+    upstox_redirect_uri: document.getElementById('upstox_redirect_uri').value.trim(),
     upstox_access_token: document.getElementById('upstox_access_token').value.trim(),
     ce_instrument_key: document.getElementById('ce_instrument_key').value.trim(),
     pe_instrument_key: document.getElementById('pe_instrument_key').value.trim()
@@ -468,6 +532,10 @@ function renderState(st, cfg, lotSizes) {
     if (cfg.arm_time) document.getElementById('arm_time').value = cfg.arm_time;
     if (cfg.open_time) document.getElementById('open_time').value = cfg.open_time;
     if (cfg.close_time) document.getElementById('close_time').value = cfg.close_time;
+    if (cfg.upstox_api_key) document.getElementById('upstox_api_key').value = cfg.upstox_api_key;
+    if (cfg.upstox_api_secret) document.getElementById('upstox_api_secret').value = cfg.upstox_api_secret;
+    if (cfg.upstox_redirect_uri) document.getElementById('upstox_redirect_uri').value = cfg.upstox_redirect_uri;
+    if (cfg.upstox_access_token) document.getElementById('upstox_access_token').value = cfg.upstox_access_token;
     if (cfg.ce_instrument_key) document.getElementById('ce_instrument_key').value = cfg.ce_instrument_key;
     if (cfg.pe_instrument_key) document.getElementById('pe_instrument_key').value = cfg.pe_instrument_key;
     _init = true;
@@ -495,7 +563,7 @@ function renderState(st, cfg, lotSizes) {
   const pnlEl = document.getElementById('m_pnl');
   pnlEl.innerText = 'Rs.' + pnl.toFixed(2);
   pnlEl.className = 'v ' + (pnl >= 0 ? 'pos' : 'neg');
-  const tStep = cfg ? (cfg.trail_step_pts ?? 5) : 5;
+  const tStep = cfg ? (cfg.trail_step_pts ?? 0) : 0;
   const tDisp = cfg ? (cfg.target_profit ?? 0) : 0;
   const mDisp = cfg ? (cfg.max_loss ?? 0) : 0;
   document.getElementById('m_pnl_sub').innerText = st.stop_reason ? st.stop_reason : `Tgt Rs.${tDisp} | SL Rs.${mDisp} | Trail ${tStep}pt`;
