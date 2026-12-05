@@ -25,7 +25,7 @@ cfg = {
     "lots": 1,
     "lot_size": LOT_SIZES["NIFTY"],
     "prev_close": 25648.45,
-    "ref_line": 25598.0,
+    "ref_line": 25598.25,
     "target_profit": 0.0,
     "max_loss": 0.0,
     "init_sl_pts": 10.0,
@@ -49,7 +49,7 @@ st = {
     "peak_price": 0.0,
     "trail_sl_price": 0.0,
     "current_option_ltp": 0.0,
-    "index_ltp": 25598.0,
+    "index_ltp": 25598.25,
     "realized_pnl": 0.0,
     "unrealized_pnl": 0.0,
     "total_pnl": 0.0,
@@ -123,15 +123,20 @@ def compute_trail_sl(entry_px, peak_px, cur_sl_px, init_sl_pts, step_pts):
     init_sl = abs(float(init_sl_pts or 0.0))
     step = abs(float(step_pts or 0.0))
 
-    base_sl = (entry_px - init_sl) if init_sl > 0 else 0.0
-    new_sl = max(base_sl, float(cur_sl_px or 0.0))
+    base_sl = round(entry_px - init_sl, 2) if init_sl > 0 else 0.0
+    new_sl = max(base_sl, round(float(cur_sl_px or 0.0), 2))
 
     if step > 0:
         adv_pts = max(0.0, peak_px - entry_px)
-        steps_gained = int(adv_pts // step)
-        stepped_sl = round((entry_px - init_sl) + (steps_gained * step), 2) if init_sl > 0 else round(entry_px + ((steps_gained - 1) * step), 2) if steps_gained > 0 else 0.0
-        if stepped_sl > new_sl:
-            new_sl = stepped_sl
+        steps_gained = int((adv_pts + 1e-9) // step)
+        if steps_gained > 0:
+            stepped_sl = (
+                round((entry_px - init_sl) + (steps_gained * step), 2)
+                if init_sl > 0
+                else round(entry_px + ((steps_gained - 1) * step), 2)
+            )
+            if stepped_sl > new_sl:
+                new_sl = stepped_sl
 
     return round(max(0.0, new_sl), 2)
 
@@ -334,15 +339,15 @@ def get_yahoo_candles(idx, interval="1m", rng="5d"):
 
 def _extract_0915_close(cs, fallback_ref):
     for x in cs:
-        if x.get("time") == "09:15":
+        if str(x.get("time") or "").strip() == "09:15" and x.get("close") is not None:
             return round(float(x["close"]), 2), True
     return round(float(fallback_ref), 2), False
 
 
 def _lock_day(reason_tag, capped_pnl):
-    st["realized_pnl"] = round(capped_pnl, 2)
+    st["realized_pnl"] = round(float(capped_pnl), 2)
     st["unrealized_pnl"] = 0.0
-    st["total_pnl"] = round(capped_pnl, 2)
+    st["total_pnl"] = round(float(capped_pnl), 2)
     st["position"] = None
     st["pending_side"] = None
     st["trail_sl_price"] = 0.0
@@ -388,7 +393,6 @@ def step_engine_if_due():
         init_sl_pts = abs(float(cfg.get("init_sl_pts") or 0.0))
         trail_step_pts = abs(float(cfg.get("trail_step_pts") or 0.0))
 
-        # Check Trailing SL hit on active leg first
         if st["position"] in ("CE", "PE"):
             cur_px = ce_p if st["position"] == "CE" else pe_p
             if cur_px > float(st.get("peak_price") or 0.0):
@@ -508,7 +512,7 @@ def sync_ref(idx):
             add_log(f"{idx} Sync note ({e})")
 
     if pc is not None:
-        cfg["prev_close"] = float(pc)
+        cfg["prev_close"] = round(float(pc), 2)
     st["fixed_strike"] = get_strike(cfg["prev_close"], idx)
     if ref_v is not None:
         cfg["ref_line"] = round(float(ref_v), 2)
@@ -523,10 +527,10 @@ def sync_ref(idx):
     except Exception as e:
         add_log(f"Key auto-pull note: {e}")
 
-    add_log(f"{idx} Sync [{src}] -> Lot={cfg['lot_size']} | PrevClose={cfg['prev_close']} | 09:15 Ref={cfg['ref_line']} | Strike={st['fixed_strike']}")
+    add_log(f"{idx} Sync [{src}] -> Lot={cfg['lot_size']} | PrevClose={cfg['prev_close']:.2f} | 09:15 Ref={cfg['ref_line']:.2f} | Strike={st['fixed_strike']}")
     return {
-        "prev_close": cfg["prev_close"],
-        "ref_line": cfg["ref_line"],
+        "prev_close": round(float(cfg["prev_close"]), 2),
+        "ref_line": round(float(cfg["ref_line"]), 2),
         "strike": st["fixed_strike"],
         "lot_size": cfg["lot_size"],
         "source": st["data_source"],
@@ -572,7 +576,7 @@ def api_sync():
     if "upstox_access_token" in b and b.get("upstox_access_token"):
         cfg["upstox_access_token"] = str(b.get("upstox_access_token")).strip()
     if b.get("prev_close"):
-        cfg["prev_close"] = float(b.get("prev_close"))
+        cfg["prev_close"] = round(float(b.get("prev_close")), 2)
     cfg["index"] = norm_idx(b.get("index") or cfg["index"])
     cfg["lot_size"] = get_lot_size(cfg["index"])
     st["fixed_strike"] = get_strike(cfg["prev_close"], cfg["index"])
@@ -609,14 +613,14 @@ def api_cfg():
     cfg["index"] = norm_idx(cfg["index"])
     cfg["lots"] = max(1, int(cfg.get("lots") or 1))
     cfg["lot_size"] = get_lot_size(cfg["index"])
-    cfg["prev_close"] = float(cfg.get("prev_close") or 25648.45)
-    cfg["ref_line"] = round(float(cfg.get("ref_line") or 25598.0), 2)
+    cfg["prev_close"] = round(float(cfg.get("prev_close") or 25648.45), 2)
+    cfg["ref_line"] = round(float(cfg.get("ref_line") if cfg.get("ref_line") is not None else 25598.25), 2)
     raw_tgt = float(cfg.get("target_profit") if cfg.get("target_profit") is not None else 0.0)
     raw_ml = float(cfg.get("max_loss") if cfg.get("max_loss") is not None else 0.0)
-    cfg["target_profit"] = abs(raw_tgt) if raw_tgt != 0 else 0.0
-    cfg["max_loss"] = -abs(raw_ml) if raw_ml != 0 else 0.0
-    cfg["init_sl_pts"] = abs(float(cfg.get("init_sl_pts") if cfg.get("init_sl_pts") is not None else 10.0))
-    cfg["trail_step_pts"] = abs(float(cfg.get("trail_step_pts") if cfg.get("trail_step_pts") is not None else 5.0))
+    cfg["target_profit"] = round(abs(raw_tgt), 2) if raw_tgt != 0 else 0.0
+    cfg["max_loss"] = round(-abs(raw_ml), 2) if raw_ml != 0 else 0.0
+    cfg["init_sl_pts"] = round(abs(float(cfg.get("init_sl_pts") if cfg.get("init_sl_pts") is not None else 10.0)), 2)
+    cfg["trail_step_pts"] = round(abs(float(cfg.get("trail_step_pts") if cfg.get("trail_step_pts") is not None else 5.0)), 2)
     st["fixed_strike"] = get_strike(cfg["prev_close"], cfg["index"])
     st["index_ltp"] = cfg["ref_line"]
     if cfg.get("upstox_access_token"):
@@ -628,7 +632,7 @@ def api_cfg():
             resolve_option_keys(cfg["index"], st["fixed_strike"])
         except Exception:
             pass
-    add_log(f"Saved Config -> {cfg['mode']} {cfg['index']} Lots={cfg['lots']}x{cfg['lot_size']} Strike={st['fixed_strike']} Ref={cfg['ref_line']} Tgt={cfg['target_profit']} SL={cfg['max_loss']} InitSL={cfg['init_sl_pts']}pts TrailStep={cfg['trail_step_pts']}pts")
+    add_log(f"Saved Config -> {cfg['mode']} {cfg['index']} Lots={cfg['lots']}x{cfg['lot_size']} Strike={st['fixed_strike']} Ref={cfg['ref_line']:.2f} Tgt={cfg['target_profit']:.2f} SL={cfg['max_loss']:.2f} InitSL={cfg['init_sl_pts']:.2f}pts TrailStep={cfg['trail_step_pts']:.2f}pts")
     return jsonify({
         "status": "ok",
         "config": cfg,
@@ -660,7 +664,7 @@ def api_ctrl(cmd):
             st["index_ltp"] = float(cfg["ref_line"])
         if not st.get("fixed_strike"):
             st["fixed_strike"] = get_strike(cfg["prev_close"], cfg["index"])
-        add_log(f"Started in {cfg['mode']} mode ({cfg['index']} Lot={cfg['lot_size']} Strike {st['fixed_strike']} Ref={cfg['ref_line']} TrailStep={cfg['trail_step_pts']}pts)")
+        add_log(f"Started in {cfg['mode']} mode ({cfg['index']} Lot={cfg['lot_size']} Strike {st['fixed_strike']} Ref={cfg['ref_line']:.2f} TrailStep={cfg['trail_step_pts']:.2f}pts)")
         step_engine_if_due()
     elif cmd == "stop":
         if st["position"]:
@@ -693,19 +697,19 @@ def api_bt():
     if "lots" in b and b.get("lots") is not None:
         cfg["lots"] = max(1, int(b.get("lots")))
     if "prev_close" in b and b.get("prev_close") is not None:
-        cfg["prev_close"] = float(b.get("prev_close"))
+        cfg["prev_close"] = round(float(b.get("prev_close")), 2)
     if "ref_line" in b and b.get("ref_line") is not None:
         cfg["ref_line"] = round(float(b.get("ref_line")), 2)
     if "target_profit" in b and b.get("target_profit") is not None:
         tv = float(b.get("target_profit"))
-        cfg["target_profit"] = abs(tv) if tv != 0 else 0.0
+        cfg["target_profit"] = round(abs(tv), 2) if tv != 0 else 0.0
     if "max_loss" in b and b.get("max_loss") is not None:
         mv = float(b.get("max_loss"))
-        cfg["max_loss"] = -abs(mv) if mv != 0 else 0.0
+        cfg["max_loss"] = round(-abs(mv), 2) if mv != 0 else 0.0
     if "init_sl_pts" in b and b.get("init_sl_pts") is not None:
-        cfg["init_sl_pts"] = abs(float(b.get("init_sl_pts")))
+        cfg["init_sl_pts"] = round(abs(float(b.get("init_sl_pts"))), 2)
     if "trail_step_pts" in b and b.get("trail_step_pts") is not None:
-        cfg["trail_step_pts"] = abs(float(b.get("trail_step_pts")))
+        cfg["trail_step_pts"] = round(abs(float(b.get("trail_step_pts"))), 2)
 
     idx = norm_idx(cfg["index"])
     lots = max(1, int(cfg["lots"]))
@@ -713,10 +717,10 @@ def api_bt():
     cfg["lot_size"] = lot_sz
     qty = lots * lot_sz
     days = max(1, min(int(b.get("days") or 5), 60))
-    tgt = abs(float(cfg.get("target_profit") or 0.0))
-    ml = -abs(float(cfg.get("max_loss") or 0.0))
-    init_sl_pts = abs(float(cfg.get("init_sl_pts") or 0.0))
-    trail_step_pts = abs(float(cfg.get("trail_step_pts") or 0.0))
+    tgt = round(abs(float(cfg.get("target_profit") or 0.0)), 2)
+    ml = round(-abs(float(cfg.get("max_loss") or 0.0)), 2)
+    init_sl_pts = round(abs(float(cfg.get("init_sl_pts") or 0.0)), 2)
+    trail_step_pts = round(abs(float(cfg.get("trail_step_pts") or 0.0)), 2)
     use_1st = bool(b.get("use_day_first_candle_ref", True))
     strike_val = get_strike(float(cfg["prev_close"]), idx)
     st["fixed_strike"] = strike_val
@@ -819,7 +823,7 @@ def api_bt():
         if use_1st and cs:
             ref_d, found915 = _extract_0915_close(cs, cfg["ref_line"])
             if found915:
-                idx915 = next(i for i, x in enumerate(cs) if x.get("time") == "09:15")
+                idx915 = next(i for i, x in enumerate(cs) if str(x.get("time") or "").strip() == "09:15")
                 start_i = idx915 + 1
             else:
                 start_i = 1
@@ -847,7 +851,6 @@ def api_bt():
             sp_c = c["close"]
             tm_s = c["time"]
 
-            # 1) Execute pending entry/flip at candle open
             if pending is not None and not day_locked:
                 side = pending
                 pending = None
@@ -917,7 +920,6 @@ def api_bt():
             if day_locked:
                 break
 
-            # 2) Update peak & step-up Trailing SL, check Trailing SL exit
             if pos is not None:
                 cur_opt_c = _opt_price(pos, ds, tm_s, sp_c, ref_d, use_open=False)
                 if cur_opt_c > peak_px:
@@ -935,7 +937,7 @@ def api_bt():
                         "exit_price": round(trail_sl, 2),
                         "trail_sl": round(trail_sl, 2),
                         "pnl": t_pnl,
-                        "reason": f"Trail SL ({trail_step_pts}pt step)",
+                        "reason": f"Trail SL ({trail_step_pts:g}pt step)",
                     })
                     pos = None
                     pending = None
@@ -952,7 +954,6 @@ def api_bt():
                         day_locked = True
                         break
 
-            # 3) Check Overall Target / Max Loss (only if non-zero)
             if pos is not None and not day_locked:
                 cur_opt_c = _opt_price(pos, ds, tm_s, sp_c, ref_d, use_open=False)
                 open_pnl = (cur_opt_c - ent) * qty
