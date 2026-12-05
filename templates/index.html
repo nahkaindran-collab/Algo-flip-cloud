@@ -90,6 +90,7 @@
       <span id="b_mkt" class="badge closed">MARKET CLOSED</span>
       <span id="b_run" class="badge">STOPPED</span>
       <span id="b_src" class="badge">UPSTOX_ONLY</span>
+      <span id="b_lock" class="badge running" style="display:none;">LOCKED ✓</span>
     </div>
   </div>
 
@@ -139,7 +140,7 @@
 
   <div class="panel">
     <div class="panel-head">
-      <h2>Strategy &amp; Risk Parameters (Enter Any Number: 0&ndash;1000 Pts &amp; Any Rs. Amount)</h2>
+      <h2>Strategy &amp; Risk Parameters (Locked After Save Until Next Save)</h2>
       <span id="qty_pill" class="badge paper">Lot Size: 65 &bull; Qty: 65</span>
     </div>
     <div class="grid-4">
@@ -154,7 +155,7 @@
       </div>
       <div><label>Lots</label><input id="lots" type="number" min="1" step="1" value="1" oninput="updateLotQtyUI()"></div>
       <div><label>Lot Size (Auto)</label><input id="lot_size_view" type="text" value="65" readonly></div>
-      <div><label>Prev Day Close</label><input id="prev_close" type="number" step="0.05" value="25648.45" onchange="pullKeys()"></div>
+      <div><label>Prev Day Close</label><input id="prev_close" type="number" step="0.05" value="25648.45"></div>
       <div><label>Reference Line (09:15 1m Close)</label><input id="ref_line" type="number" step="0.05" value="25598.25"></div>
       <div><label>Overall Target (Rs., 0 = Off)</label><input id="target_profit" type="number" step="0.01" min="0" value="0" placeholder="e.g. 1000, 1250, 1270" onchange="syncBtTgt()"></div>
       <div><label>Overall Max Loss (Rs., 0 = Off)</label><input id="max_loss" type="number" step="0.01" value="0" placeholder="e.g. -1270 or 1270"></div>
@@ -259,10 +260,53 @@
 <div id="toast" class="toast"></div>
 
 <script>
+const LOCK_STORAGE_KEY = 'flipcore_locked_cfg_v1';
 let _init = false;
-let _lastSessDate = '';
 let _verifyTimer = null;
 let _lotMap = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
+
+function loadLockedLocal() {
+  try {
+    const raw = localStorage.getItem(LOCK_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+function saveLockedLocal(obj) {
+  try {
+    localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify({ ...obj, locked: true }));
+  } catch (e) {}
+}
+
+function showLockBadge(isLocked) {
+  const el = document.getElementById('b_lock');
+  if (!el) return;
+  el.style.display = isLocked ? 'inline-block' : 'none';
+}
+
+function applyCfgToInputs(c) {
+  if (!c) return;
+  if (c.mode !== undefined) document.getElementById('mode').value = c.mode || 'PAPER';
+  if (c.index !== undefined) document.getElementById('index').value = c.index || 'NIFTY';
+  if (c.lots !== undefined) document.getElementById('lots').value = c.lots || 1;
+  if (c.prev_close !== undefined) document.getElementById('prev_close').value = c.prev_close;
+  if (c.ref_line !== undefined) document.getElementById('ref_line').value = c.ref_line;
+  if (c.target_profit !== undefined) document.getElementById('target_profit').value = c.target_profit;
+  if (c.max_loss !== undefined) document.getElementById('max_loss').value = c.max_loss;
+  if (c.init_sl_pts !== undefined) document.getElementById('init_sl_pts').value = c.init_sl_pts;
+  if (c.trail_step_pts !== undefined) document.getElementById('trail_step_pts').value = c.trail_step_pts;
+  if (c.arm_time !== undefined) document.getElementById('arm_time').value = c.arm_time || '09:00';
+  if (c.open_time !== undefined) document.getElementById('open_time').value = c.open_time || '09:15';
+  if (c.close_time !== undefined) document.getElementById('close_time').value = c.close_time || '15:25';
+  if (c.upstox_api_key !== undefined) document.getElementById('upstox_api_key').value = c.upstox_api_key || '';
+  if (c.upstox_api_secret !== undefined) document.getElementById('upstox_api_secret').value = c.upstox_api_secret || '';
+  if (c.upstox_access_token !== undefined) document.getElementById('upstox_access_token').value = c.upstox_access_token || '';
+  if (c.ce_instrument_key !== undefined) document.getElementById('ce_instrument_key').value = c.ce_instrument_key || '';
+  if (c.pe_instrument_key !== undefined) document.getElementById('pe_instrument_key').value = c.pe_instrument_key || '';
+  if (c.upstox_redirect_uri !== undefined) document.getElementById('upstox_redirect_uri').value = c.upstox_redirect_uri || 'https://127.0.0.1/callback';
+}
 
 function toast(msg) {
   const el = document.getElementById('toast');
@@ -286,7 +330,6 @@ function updateLotQtyUI() {
 }
 function onIndexChange() {
   updateLotQtyUI();
-  syncNow();
 }
 function setSensex() {
   document.getElementById('index').value = 'SENSEX';
@@ -374,8 +417,11 @@ async function verifyToken(silent=false) {
     _lotMap[idx] = Number(d.lot_size);
     updateLotQtyUI();
   }
-  if (d.prev_close !== undefined) document.getElementById('prev_close').value = d.prev_close;
-  if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
+  const hasLock = Boolean(loadLockedLocal());
+  if (!hasLock) {
+    if (d.prev_close !== undefined) document.getElementById('prev_close').value = d.prev_close;
+    if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
+  }
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
   if (!silent) toast(d.valid ? 'Token verified & Nearest Expiry Keys locked ✓' : 'Token invalid ✕');
@@ -422,8 +468,11 @@ async function syncNow() {
     _lotMap[idx] = Number(d.lot_size);
     updateLotQtyUI();
   }
-  if (d.prev_close !== undefined) document.getElementById('prev_close').value = d.prev_close;
-  if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
+  const hasLock = Boolean(loadLockedLocal());
+  if (!hasLock) {
+    if (d.prev_close !== undefined) document.getElementById('prev_close').value = d.prev_close;
+    if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
+  }
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
   toast(`Synced (${d.source || 'UPSTOX'})`);
@@ -447,8 +496,13 @@ async function saveCfg() {
     upstox_access_token: document.getElementById('upstox_access_token').value.trim(),
     ce_instrument_key: document.getElementById('ce_instrument_key').value.trim(),
     pe_instrument_key: document.getElementById('pe_instrument_key').value.trim(),
-    upstox_redirect_uri: document.getElementById('upstox_redirect_uri').value.trim()
+    upstox_redirect_uri: document.getElementById('upstox_redirect_uri').value.trim(),
+    manual_locked: true
   };
+  saveLockedLocal(payload);
+  showLockBadge(true);
+  syncBtTgt();
+
   const r = await fetch('/api/config', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -463,7 +517,7 @@ async function saveCfg() {
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
   setTokenBadge(d.token_status || 'UNVERIFIED');
-  toast('Configuration saved & applied ✓');
+  toast('Configuration saved & locked ✓ (Won’t reset on refresh)');
   poll();
 }
 async function ctrl(cmd) {
@@ -603,42 +657,29 @@ async function poll() {
     const s = data.state || {};
     if (data.lot_sizes) _lotMap = data.lot_sizes;
 
+    const lockedLocal = loadLockedLocal();
+    const isLocked = Boolean(lockedLocal && lockedLocal.locked) || Boolean(c.manual_locked);
+    showLockBadge(isLocked);
+
     if (!_init) {
       _init = true;
-      document.getElementById('mode').value = c.mode || 'PAPER';
-      document.getElementById('index').value = c.index || 'NIFTY';
-      document.getElementById('lots').value = c.lots || 1;
-      document.getElementById('prev_close').value = c.prev_close ?? 25648.45;
-      document.getElementById('ref_line').value = c.ref_line ?? 25598.25;
-      document.getElementById('target_profit').value = c.target_profit ?? 0;
-      document.getElementById('max_loss').value = c.max_loss ?? 0;
-      document.getElementById('init_sl_pts').value = c.init_sl_pts ?? 0;
-      document.getElementById('trail_step_pts').value = c.trail_step_pts ?? 0;
-      document.getElementById('arm_time').value = c.arm_time || '09:00';
-      document.getElementById('open_time').value = c.open_time || '09:15';
-      document.getElementById('close_time').value = c.close_time || '15:25';
-      document.getElementById('upstox_api_key').value = c.upstox_api_key || '';
-      document.getElementById('upstox_api_secret').value = c.upstox_api_secret || '';
-      document.getElementById('upstox_access_token').value = c.upstox_access_token || '';
-      document.getElementById('ce_instrument_key').value = c.ce_instrument_key || '';
-      document.getElementById('pe_instrument_key').value = c.pe_instrument_key || '';
-      document.getElementById('upstox_redirect_uri').value = c.upstox_redirect_uri || 'https://127.0.0.1/callback';
+      if (isLocked && lockedLocal) {
+        applyCfgToInputs(lockedLocal);
+      } else {
+        applyCfgToInputs(c);
+      }
       syncBtTgt();
     } else {
-      if (c.ce_instrument_key && !document.getElementById('ce_instrument_key').value) {
-        document.getElementById('ce_instrument_key').value = c.ce_instrument_key;
-      }
-      if (c.pe_instrument_key && !document.getElementById('pe_instrument_key').value) {
-        document.getElementById('pe_instrument_key').value = c.pe_instrument_key;
-      }
-      if (s.active_session_date && _lastSessDate && s.active_session_date !== _lastSessDate) {
-        document.getElementById('prev_close').value = c.prev_close;
-        document.getElementById('ref_line').value = c.ref_line;
-        if (c.ce_instrument_key) document.getElementById('ce_instrument_key').value = c.ce_instrument_key;
-        if (c.pe_instrument_key) document.getElementById('pe_instrument_key').value = c.pe_instrument_key;
+      // Never overwrite user inputs once locked
+      if (!isLocked) {
+        if (c.ce_instrument_key && !document.getElementById('ce_instrument_key').value) {
+          document.getElementById('ce_instrument_key').value = c.ce_instrument_key;
+        }
+        if (c.pe_instrument_key && !document.getElementById('pe_instrument_key').value) {
+          document.getElementById('pe_instrument_key').value = c.pe_instrument_key;
+        }
       }
     }
-    if (s.active_session_date) _lastSessDate = s.active_session_date;
 
     updateLotQtyUI();
     syncModeBadge();
@@ -655,11 +696,17 @@ async function poll() {
 
     document.getElementById('b_src').innerText = s.data_source || 'UPSTOX_ONLY';
 
+    const dispTgt = isLocked && lockedLocal ? (lockedLocal.target_profit ?? c.target_profit ?? 0) : (c.target_profit ?? 0);
+    const dispMl = isLocked && lockedLocal ? (lockedLocal.max_loss ?? c.max_loss ?? 0) : (c.max_loss ?? 0);
+    const dispTrail = isLocked && lockedLocal ? (lockedLocal.trail_step_pts ?? c.trail_step_pts ?? 0) : (c.trail_step_pts ?? 0);
+    const dispRef = isLocked && lockedLocal ? (lockedLocal.ref_line ?? c.ref_line ?? 0) : (c.ref_line ?? 0);
+    const dispPrev = isLocked && lockedLocal ? (lockedLocal.prev_close ?? c.prev_close ?? 0) : (c.prev_close ?? 0);
+
     const pnl = Number(s.total_pnl || 0);
     const mp = document.getElementById('m_pnl');
     mp.className = 'v ' + (pnl >= 0 ? 'pos' : 'neg');
     mp.innerText = `Rs.${pnl.toFixed(2)}`;
-    document.getElementById('m_pnl_sub').innerText = `Tgt Rs.${c.target_profit || 0} | SL Rs.${c.max_loss || 0} | Trail ${c.trail_step_pts || 0}pt`;
+    document.getElementById('m_pnl_sub').innerText = `Tgt Rs.${dispTgt} | SL Rs.${dispMl} | Trail ${dispTrail}pt`;
 
     const mgEl = document.getElementById('m_margin');
     if (s.broker_margin !== null && s.broker_margin !== undefined) {
@@ -673,9 +720,9 @@ async function poll() {
     document.getElementById('m_pos').innerText = s.position || 'NONE';
     document.getElementById('m_ent').innerText = s.position ? `Entry @ ${Number(s.entry_price || 0).toFixed(2)}` : '09:15 Open → 1m Flip';
     document.getElementById('m_spot').innerText = Number(s.index_ltp || 0).toFixed(2);
-    document.getElementById('m_ref').innerText = `09:15 Ref: ${Number(c.ref_line || 0).toFixed(2)}`;
+    document.getElementById('m_ref').innerText = `09:15 Ref: ${Number(dispRef).toFixed(2)}`;
     document.getElementById('m_strike').innerText = s.fixed_strike || '--';
-    document.getElementById('m_prev').innerText = `Prev Close: ${Number(c.prev_close || 0).toFixed(2)}`;
+    document.getElementById('m_prev').innerText = `Prev Close: ${Number(dispPrev).toFixed(2)}`;
 
     const q = (document.getElementById('log_q').value || '').toLowerCase();
     const logs = (s.logs || []).filter(x => !q || x.toLowerCase().includes(q));
