@@ -27,10 +27,10 @@
   .badge.running { background: var(--green-bg); border-color: #22c55e; color: #86efac; }
   .badge.closed { background: rgba(148,163,184,0.14); border-color: #475569; color: #cbd5e1; }
   .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
-  @media (min-width: 720px) { .metrics { grid-template-columns: repeat(4, 1fr); } }
+  @media (min-width: 820px) { .metrics { grid-template-columns: repeat(5, 1fr); } }
   .metric { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 13px; }
   .metric .k { font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 700; }
-  .metric .v { font-size: 21px; font-weight: 800; margin-top: 5px; }
+  .metric .v { font-size: 20px; font-weight: 800; margin-top: 5px; }
   .metric .d { font-size: 11px; color: var(--muted); margin-top: 4px; }
   .pos { color: #4ade80; }
   .neg { color: #f87171; }
@@ -98,6 +98,11 @@
       <div class="k">Day P&amp;L</div>
       <div id="m_pnl" class="v pos">Rs.0.00</div>
       <div id="m_pnl_sub" class="d">Tgt Rs.0 | SL Rs.0 | Trail 0pt</div>
+    </div>
+    <div class="metric">
+      <div class="k">Broker Margin</div>
+      <div id="m_margin" class="v">--</div>
+      <div id="m_margin_sub" class="d">Upstox Available Funds</div>
     </div>
     <div class="metric">
       <div class="k">Active Position</div>
@@ -213,7 +218,7 @@
   </div>
 
   <div class="panel">
-    <div class="panel-head"><h2>Backtest Engine (Upstox 1m Real Historical Data &bull; Per-Day Auto Strike &amp; Keys)</h2></div>
+    <div class="panel-head"><h2>Backtest Engine (Upstox 1m Real Option Historical Data &bull; Per-Day Auto Strike &amp; Keys)</h2></div>
     <div class="bt-row">
       <div><label>Trading Days</label><input id="bt_days" type="number" min="1" max="60" value="5"></div>
       <div><label>Daily Target (Rs., 0 = Off)</label><input id="bt_target" type="number" step="0.01" min="0" value="0" placeholder="Matches Target"></div>
@@ -225,7 +230,7 @@
         Use each day's 09:15 candle close as Reference Line &amp; enter at next candle OPEN
       </label>
     </div>
-    <div id="bt_summary" class="bt-summary">Save your configuration, then click RUN BACKTEST using real historical 1-minute candles.</div>
+    <div id="bt_summary" class="bt-summary">Save your configuration, then click RUN BACKTEST using real historical 1-minute option candles.</div>
     <div id="bt_details" style="margin-top:10px; overflow-x:auto;"></div>
   </div>
 
@@ -462,7 +467,7 @@ async function ctrl(cmd) {
 async function runBt() {
   const tgt = parseFloat(document.getElementById('bt_target').value || document.getElementById('target_profit').value || '0');
   const ml = parseFloat(document.getElementById('max_loss').value || '0');
-  document.getElementById('bt_summary').innerHTML = 'Auto-resolving each day\'s strike &amp; fetching Upstox 1-minute real historical candles...';
+  document.getElementById('bt_summary').innerHTML = 'Auto-resolving each day\'s strike &amp; fetching Upstox 1-minute real option candles...';
   document.getElementById('bt_details').innerHTML = '';
   const r = await fetch('/api/backtest', {
     method: 'POST',
@@ -507,7 +512,7 @@ async function runBt() {
           const tCls = tr.pnl >= 0 ? 'pos' : 'neg';
           return `<tr><td>${i+1}</td><td><b>${tr.strike}</b></td><td>${tr.entry_time} @ ${tr.entry_price}</td><td>${tr.exit_time} @ ${tr.exit_price} (SL ${tr.trail_sl ?? '-'})</td><td class="${tCls}">Rs.${tr.pnl}</td><td>${tr.reason}</td></tr>`;
         }).join('')
-      : `<tr><td colspan="6" style="color:#94a3b8;">No closed trades</td></tr>`;
+      : `<tr><td colspan="6" style="color:#94a3b8;">${row.opt_feed === 'NO_UPSTOX_OPT_1M' ? 'Valid Upstox token required for real 1m option premium candles' : 'No closed trades'}</td></tr>`;
     return `<div class="day-box"><div class="day-title"><span>${row.date} &bull; PrevClose: ${row.prev_close_used ?? '-'} &rarr; Strike: <b>${row.strike_used ?? '-'}</b> &bull; 09:15 Ref: ${row.ref_used} (${row.opt_feed || ''}${keyTag})</span><span class="${pCls}">Day P&amp;L: Rs.${row.pnl} (Cum: Rs.${row.cum_pnl})</span></div><table><thead><tr><th>#</th><th>Strike</th><th>Entry</th><th>Exit / Trail SL</th><th>P&amp;L</th><th>Exit Reason</th></tr></thead><tbody>${trs}</tbody></table></div>`;
   }).join('');
 
@@ -550,10 +555,10 @@ function renderState(st, cfg, lotSizes) {
   } else if (cfg) {
     const ceEl = document.getElementById('ce_instrument_key');
     const peEl = document.getElementById('pe_instrument_key');
-    if (document.activeElement !== ceEl && cfg.ce_instrument_key && !ceEl.value) {
+    if (document.activeElement !== ceEl && cfg.ce_instrument_key) {
       ceEl.value = cfg.ce_instrument_key;
     }
-    if (document.activeElement !== peEl && cfg.pe_instrument_key && !peEl.value) {
+    if (document.activeElement !== peEl && cfg.pe_instrument_key) {
       peEl.value = cfg.pe_instrument_key;
     }
   }
@@ -567,6 +572,18 @@ function renderState(st, cfg, lotSizes) {
     syncModeBadge();
     document.getElementById('m_ref').innerText = `09:15 Ref: ${Number(cfg.ref_line || 0).toFixed(2)}`;
     document.getElementById('m_prev').innerText = `Prev Close: ${Number(cfg.prev_close || 0).toFixed(2)}`;
+  }
+
+  const mEl = document.getElementById('m_margin');
+  const mSub = document.getElementById('m_margin_sub');
+  if (st.broker_margin !== null && st.broker_margin !== undefined) {
+    mEl.innerText = 'Rs.' + Number(st.broker_margin).toFixed(2);
+    mEl.className = 'v pos';
+    mSub.innerText = `Status: ${st.broker_margin_status || 'LIVE'}`;
+  } else {
+    mEl.innerText = '--';
+    mEl.className = 'v';
+    mSub.innerText = st.broker_margin_status === 'NO_TOKEN' ? 'Add Upstox Token' : (st.broker_margin_status || 'Verify Token');
   }
 
   const mktCode = st.market_status || 'CLOSED';
