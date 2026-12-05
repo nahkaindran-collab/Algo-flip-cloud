@@ -6,7 +6,6 @@ app = Flask(__name__)
 
 LOT_SIZES = {"NIFTY": 65, "BANKNIFTY": 30, "SENSEX": 20}
 STRIKE_STEPS = {"NIFTY": 50, "BANKNIFTY": 100, "SENSEX": 100}
-YAHOO_SYMS = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "SENSEX": "^BSESN"}
 UPSTOX_IDX_KEYS = {
     "NIFTY": "NSE_INDEX|Nifty 50",
     "BANKNIFTY": "NSE_INDEX|Nifty Bank",
@@ -60,7 +59,7 @@ st = {
     "realized_pnl": 0.0,
     "unrealized_pnl": 0.0,
     "total_pnl": 0.0,
-    "data_source": "READY",
+    "data_source": "UPSTOX_ONLY",
     "token_status": "UNVERIFIED",
     "token_user": "",
     "ce_symbol": "",
@@ -301,7 +300,7 @@ def _load_instruments(idx):
     cached = _inst_cache.get(url)
     if cached and (time.time() - cached["ts"]) < 3600:
         return cached["rows"]
-    resp = requests.get(url, timeout=12)
+    resp = requests.get(url, timeout=15)
     resp.raise_for_status()
     raw = gzip.decompress(resp.content).decode("utf-8", errors="ignore")
     rows = list(csv.DictReader(io.StringIO(raw)))
@@ -310,6 +309,10 @@ def _load_instruments(idx):
 
 
 def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
+    """
+    Resolves nearest active expiry (expiry >= anchor_d) CE & PE instrument_key
+    for the given index and strike from Upstox instrument master.
+    """
     idx = norm_idx(idx)
     strike_num = float(strike)
     anchor_d = ref_date or ist_now().date()
@@ -321,7 +324,7 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
     }[idx]
     seg_targets = {"NSE_FO", "NFO", "FO"} if idx in ("NIFTY", "BANKNIFTY") else {"BSE_FO", "BFO", "FO"}
 
-    for strict_seg, check_exp in ((True, True), (False, True), (False, False)):
+    for strict_seg in (True, False):
         candidates = []
         for r in rows:
             seg = (r.get("exchange") or r.get("segment") or "").strip().upper()
@@ -345,17 +348,12 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
                 exp_dt = datetime.strptime(exp_raw, "%Y-%m-%d").date()
             except Exception:
                 continue
-            if check_exp and exp_dt < anchor_d:
+            if exp_dt < anchor_d:
                 continue
             candidates.append((exp_dt, inst_type, r))
 
         if candidates:
-            if check_exp:
-                nearest_exp = min(x[0] for x in candidates)
-            else:
-                future_exps = [x[0] for x in candidates if x[0] >= anchor_d]
-                nearest_exp = min(future_exps) if future_exps else max(x[0] for x in candidates)
-
+            nearest_exp = min(x[0] for x in candidates)
             ce_row = next((x[2] for x in candidates if x[0] == nearest_exp and x[1] == "CE"), None)
             pe_row = next((x[2] for x in candidates if x[0] == nearest_exp and x[1] == "PE"), None)
 
@@ -392,7 +390,7 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
                 "pe_symbol": pe_sym,
             }
 
-    return {"ok": False, "error": f"No CE/PE found for {idx} {int(strike_num)}", "lot_size": get_lot_size(idx)}
+    return {"ok": False, "error": f"No nearest-expiry CE/PE found for {idx} {int(strike_num)}", "lot_size": get_lot_size(idx)}
 
 
 def _parse_upstox_candles(raw_candles):
@@ -426,7 +424,7 @@ def _fetch_upstox_range_chunk(enc_key, interval_path, from_s, to_s, headers):
     last_err = None
     for u in urls:
         try:
-            r = requests.get(u, headers=headers, timeout=8)
+            r = requests.get(u, headers=headers, timeout=10)
             if r.status_code == 200:
                 body = r.json() or {}
                 data = body.get("data") or {}
@@ -442,16 +440,19 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
     tok = (token or cfg.get("upstox_access_token") or "").strip()
     if not tok or not inst_key:
         return []
-    cache_key = (tok[-12:], inst_key, unit, str(interval), int(days))
+    days_clamped = max(1, min(int(days or 5), 1825))
+    cache_key = (tok[-12:], inst_key, unit, str(interval), days_clamped)
     cached = _hist_cache.get(cache_key)
-    if cached and (time.time() - cached["ts"]) < 90:
+    if cached and (time.time() - cached["ts"]) < 120:
         return cached["rows"]
 
     enc_key = requests.utils.quote(inst_key, safe="")
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     interval_paths = ["day"] if unit == "days" else ([f"{interval}minute", f"{interval}minutes"] if str(interval) == "1" else [f"{interval}minute"])
 
-    calendar_span = max(14, int(days) * 2 + 14)
+    # Up to 5 years (~1825 trading days -> ~2650 calendar days)
+    calendar_span = max(14, int(days_clamped * 1.45) + 21)
+    chunk_days = 180 if unit == "days" else 25
     end_d = ist_now().date()
     start_d = end_d - timedelta(days=calendar_span)
 
@@ -462,7 +463,7 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
         chunk_rows = []
         chunk_ok = False
         while cur_end >= start_d:
-            cur_start = max(start_d, cur_end - timedelta(days=25))
+            cur_start = max(start_d, cur_end - timedelta(days=chunk_days))
             rows_part, err_part = _fetch_upstox_range_chunk(
                 enc_key, iv_path, cur_start.strftime("%Y-%m-%d"), cur_end.strftime("%Y-%m-%d"), headers
             )
@@ -485,27 +486,6 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
     return result
 
 
-def get_yahoo_candles(idx, interval="1m", rng="5d"):
-    idx = norm_idx(idx)
-    sym = YAHOO_SYMS[idx]
-    u = f"https://query1.finance.yahoo.com/v8/finance/chart/{requests.utils.quote(sym)}"
-    r = requests.get(u, params={"interval": interval, "range": rng}, headers={"User-Agent": "Mozilla/5.0"}, timeout=7)
-    r.raise_for_status()
-    res = ((r.json().get("chart") or {}).get("result") or [])
-    if not res:
-        return []
-    ts_l = res[0].get("timestamp") or []
-    q = (((res[0].get("indicators") or {}).get("quote") or [{}])[0])
-    op_l, cl_l = q.get("open") or [], q.get("close") or []
-    out = []
-    for i, ts in enumerate(ts_l):
-        if i < len(cl_l) and cl_l[i] is not None:
-            o_v = op_l[i] if i < len(op_l) and op_l[i] is not None else cl_l[i]
-            d = datetime.utcfromtimestamp(ts) + timedelta(hours=5, minutes=30)
-            out.append({"date": d.strftime("%Y-%m-%d"), "time": d.strftime("%H:%M"), "open": round(float(o_v), 2), "close": round(float(cl_l[i]), 2)})
-    return out
-
-
 def _extract_0915_close(cs, fallback_ref):
     for x in cs:
         tm = str(x.get("time") or "").strip()
@@ -523,7 +503,7 @@ def sync_ref(idx, session_date_str=None):
         pc_date = ""
         ref_v = None
         actual_date_used = sess_s
-        src = st.get("data_source") or "READY"
+        src = "UPSTOX_API" if cfg.get("upstox_access_token") else "UPSTOX_TOKEN_REQUIRED"
 
         if cfg.get("upstox_access_token"):
             fetch_broker_margin(cfg.get("upstox_access_token"), force=False)
@@ -542,34 +522,13 @@ def sync_ref(idx, session_date_str=None):
                         ref_v = c915 if found915 else round(float(tm1[0]["close"]), 2)
                     src = "UPSTOX_API"
 
-                u_1d = fetch_upstox_historical(idx_key, unit="days", days=15)
+                u_1d = fetch_upstox_historical(idx_key, unit="days", days=20)
                 past = [x for x in u_1d if x["date"] < actual_date_used]
                 if past:
                     pc = round(float(past[-1]["close"]), 2)
                     pc_date = past[-1]["date"]
         except Exception as e:
-            add_log(f"Upstox sync note ({e}), trying Yahoo")
-
-        if pc is None or ref_v is None:
-            try:
-                m1 = get_yahoo_candles(idx, "1m", "5d")
-                if m1 and ref_v is None:
-                    avail_dates = sorted({x["date"] for x in m1})
-                    target_d = sess_s if sess_s in avail_dates else avail_dates[-1]
-                    actual_date_used = target_d
-                    tm1 = [x for x in m1 if x["date"] == target_d]
-                    if tm1:
-                        c915, found915 = _extract_0915_close(tm1, tm1[0]["close"])
-                        ref_v = c915 if found915 else round(float(tm1[0]["close"]), 2)
-                    if src != "UPSTOX_API":
-                        src = "YAHOO_FEED"
-                d1 = get_yahoo_candles(idx, "1d", "15d")
-                past = [x for x in d1 if x["date"] < actual_date_used]
-                if pc is None and past:
-                    pc = round(float(past[-1]["close"]), 2)
-                    pc_date = past[-1]["date"]
-            except Exception as e:
-                add_log(f"{idx} Sync note ({e})")
+            add_log(f"Upstox sync note: {e}")
 
         if pc is not None:
             cfg["prev_close"] = round(float(pc), 2)
@@ -710,7 +669,7 @@ def step_engine_if_due():
 _, _init_mkt = is_market_open()
 st["market_status"] = _init_mkt
 st["active_session_date"] = effective_trading_session_date()
-add_log(f"Algo terminal initialized - NIFTY Lot={LOT_SIZES['NIFTY']} | Market={_init_mkt}")
+add_log(f"Algo terminal initialized (Upstox Only) - NIFTY Lot={LOT_SIZES['NIFTY']} | Market={_init_mkt}")
 
 
 @app.route("/api/status")
@@ -836,7 +795,7 @@ def api_resolve_keys():
         sess_dt = datetime.strptime(st.get("active_session_date") or effective_trading_session_date(), "%Y-%m-%d").date()
         info = resolve_option_keys(idx, strike, ref_date=sess_dt, apply_to_cfg=True)
         if info.get("ok"):
-            add_log(f"Auto Keys ({idx} Lot={info.get('lot_size')} {strike} CE/PE): {cfg['ce_instrument_key']} | {cfg['pe_instrument_key']}")
+            add_log(f"Nearest-Expiry Keys ({idx} Exp={info.get('expiry')} Lot={info.get('lot_size')} {strike} CE/PE): {cfg['ce_instrument_key']} | {cfg['pe_instrument_key']}")
         return jsonify(info)
     except Exception as e:
         return jsonify({"ok": False, "error": str(e), "lot_size": get_lot_size(idx), "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"]})
@@ -912,6 +871,10 @@ def api_ctrl(cmd):
 
 @app.route("/api/backtest", methods=["POST"])
 def api_bt():
+    """
+    Upstox-only 5-year (up to 1825 trading days) backtest using real 1m index candles
+    and real 1m option candles for nearest-expiry CE/PE instrument keys.
+    """
     try:
         b = request.get_json(force=True) or {}
         if "index" in b and b.get("index"):
@@ -938,7 +901,7 @@ def api_bt():
         lot_sz = get_lot_size(idx)
         cfg["lot_size"] = lot_sz
         qty = lots * lot_sz
-        days = max(1, min(int(b.get("days") or 5), 60))
+        days = max(1, min(int(b.get("days") or 5), 1825))
         tgt = round(abs(float(cfg.get("target_profit") or 0.0)), 2)
         ml = round(-abs(float(cfg.get("max_loss") or 0.0)), 2)
         init_sl_pts = round(abs(float(cfg.get("init_sl_pts") or 0.0)), 2)
@@ -946,42 +909,47 @@ def api_bt():
         use_1st = bool(b.get("use_day_first_candle_ref", True))
         st["fixed_strike"] = get_strike(float(cfg["prev_close"]), idx)
 
+        tok = (cfg.get("upstox_access_token") or "").strip()
+        idx_key = UPSTOX_IDX_KEYS.get(idx, "")
+        if not tok or not idx_key:
+            return jsonify({
+                "ok": False,
+                "error": "Valid Upstox Access Token is required for Upstox historical backtest (max 5 years).",
+                "index": idx, "lot_size": lot_sz, "qty": qty,
+                "target_profit": tgt, "max_loss": ml,
+                "init_sl_pts": init_sl_pts, "trail_step_pts": trail_step_pts,
+                "data_source": "UPSTOX_TOKEN_REQUIRED", "overall_pnl": 0.0,
+                "win_days": 0, "loss_days": 0, "total_days": 0,
+                "monthly": [], "daily": [],
+            })
+
         by_day = {}
         daily_close_map = {}
-        src = "NONE"
+        src = "UPSTOX_1M_REAL"
         errors = []
 
-        if cfg.get("upstox_access_token") and UPSTOX_IDX_KEYS.get(idx):
-            try:
-                u_c = fetch_upstox_historical(UPSTOX_IDX_KEYS[idx], unit="minutes", interval="1", days=days)
-                if u_c:
-                    src = "UPSTOX_1M_REAL"
-                    for c in u_c:
-                        by_day.setdefault(c["date"], []).append(c)
-                u_1d = fetch_upstox_historical(UPSTOX_IDX_KEYS[idx], unit="days", days=days + 7)
-                for dc in u_1d:
-                    daily_close_map[dc["date"]] = round(float(dc["close"]), 2)
-            except Exception as e:
-                errors.append(f"Upstox 1m: {e}")
+        try:
+            u_c = fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=days, token=tok)
+            for c in u_c:
+                by_day.setdefault(c["date"], []).append(c)
+        except Exception as e:
+            errors.append(f"Upstox 1m: {e}")
 
-        if not by_day:
-            try:
-                y_1m = get_yahoo_candles(idx, "1m", "5d")
-                if y_1m:
-                    src = "YAHOO_1M_REAL"
-                    for c in y_1m:
-                        by_day.setdefault(c["date"], []).append(c)
-            except Exception as e:
-                errors.append(f"Yahoo 1m: {e}")
+        try:
+            u_1d = fetch_upstox_historical(idx_key, unit="days", days=days + 10, token=tok)
+            for dc in u_1d:
+                daily_close_map[dc["date"]] = round(float(dc["close"]), 2)
+        except Exception as e:
+            errors.append(f"Upstox 1d: {e}")
 
         if not by_day:
             return jsonify({
                 "ok": False,
-                "error": " ; ".join(errors) if errors else "No historical candles returned",
+                "error": " ; ".join(errors) if errors else "No Upstox 1m historical candles returned",
                 "index": idx, "lot_size": lot_sz, "qty": qty,
                 "target_profit": tgt, "max_loss": ml,
                 "init_sl_pts": init_sl_pts, "trail_step_pts": trail_step_pts,
-                "data_source": "NO_REAL_DATA", "overall_pnl": 0.0,
+                "data_source": "UPSTOX_NO_DATA", "overall_pnl": 0.0,
                 "win_days": 0, "loss_days": 0, "total_days": 0,
                 "monthly": [], "daily": [],
             })
@@ -1000,22 +968,20 @@ def api_bt():
             cache_k = (day_str, day_strike)
             if cache_k in strike_opt_cache:
                 return strike_opt_cache[cache_k]
-            res_pair = ({}, {}, False, "", "")
-            if not cfg.get("upstox_access_token"):
-                strike_opt_cache[cache_k] = res_pair
-                return res_pair
+            res_pair = ({}, {}, False, "", "", "")
             try:
                 d_obj = datetime.strptime(day_str, "%Y-%m-%d").date()
                 k_info = resolve_option_keys(idx, day_strike, ref_date=d_obj, apply_to_cfg=False)
                 ce_k = k_info.get("ce_instrument_key") or ""
                 pe_k = k_info.get("pe_instrument_key") or ""
+                exp_s = k_info.get("expiry") or ""
                 if ce_k and pe_k:
-                    ce_c = fetch_upstox_historical(ce_k, unit="minutes", interval="1", days=days)
-                    pe_c = fetch_upstox_historical(pe_k, unit="minutes", interval="1", days=days)
+                    ce_c = fetch_upstox_historical(ce_k, unit="minutes", interval="1", days=days, token=tok)
+                    pe_c = fetch_upstox_historical(pe_k, unit="minutes", interval="1", days=days, token=tok)
                     c_map = {f"{x['date']} {x['time']}": x for x in ce_c}
                     p_map = {f"{x['date']} {x['time']}": x for x in pe_c}
                     if c_map and p_map:
-                        res_pair = (c_map, p_map, True, ce_k, pe_k)
+                        res_pair = (c_map, p_map, True, ce_k, pe_k, exp_s)
             except Exception:
                 pass
             strike_opt_cache[cache_k] = res_pair
@@ -1026,7 +992,7 @@ def api_bt():
             prior_dates = [d for d in sorted(daily_close_map.keys()) if d < ds]
             day_prev_close = daily_close_map[prior_dates[-1]] if prior_dates else float(cfg["prev_close"])
             strike_val = get_strike(day_prev_close, idx)
-            ce_map_d, pe_map_d, opt_real_d, ce_k_used, pe_k_used = _get_real_option_maps(ds, strike_val)
+            ce_map_d, pe_map_d, opt_real_d, ce_k_used, pe_k_used, exp_used = _get_real_option_maps(ds, strike_val)
             if opt_real_d:
                 real_opt_days += 1
 
@@ -1151,6 +1117,7 @@ def api_bt():
                 l_days += 1
             daily.append({
                 "date": ds,
+                "expiry_used": exp_used,
                 "prev_close_used": round(day_prev_close, 2),
                 "strike_used": strike_val,
                 "ce_key": ce_k_used,
