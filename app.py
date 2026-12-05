@@ -1,6 +1,6 @@
 from flask import Flask, request, jsonify, make_response
 from datetime import datetime, timedelta
-import csv, gzip, io, os, time, requests
+import csv, gzip, io, math, os, time, requests
 
 app = Flask(__name__)
 
@@ -160,6 +160,73 @@ def compute_trail_sl(entry_px, peak_px, cur_sl_px, init_sl_pts, step_pts):
                 new_sl = stepped_sl
 
     return round(max(0.0, new_sl), 2)
+
+
+def calc_upstox_fno_trade_charges(entry_price, exit_price, qty, exchange="NSE"):
+    """
+    Calculates estimated Indian F&O option buy-sell charges (brokerage, STT on sell side,
+    exchange transaction charge, SEBI turnover fee, stamp duty on buy side, and 18% GST).
+    """
+    buy_val = max(0.0, float(entry_price or 0.0)) * max(1, int(qty or 1))
+    sell_val = max(0.0, float(exit_price or 0.0)) * max(1, int(qty or 1))
+    turnover = buy_val + sell_val
+    if turnover <= 0:
+        return 0.0
+
+    # Brokerage: Upstox flat ₹20 per executed leg (2 legs: BUY + SELL)
+    brokerage = 40.0
+    # STT: 0.1% on sell value for equity/index options
+    stt = sell_val * 0.001
+    # Exchange txn charges (approx. NSE FO ~0.03503%, BSE FO ~0.0325%)
+    exch_rate = 0.000325 if str(exchange).upper() == "BSE" else 0.0003503
+    txn_charges = turnover * exch_rate
+    # SEBI charges: ₹10 per crore (0.000001)
+    sebi_charges = turnover * 0.000001
+    # Stamp duty: 0.003% on buy value
+    stamp_duty = buy_val * 0.00003
+    # GST: 18% on (brokerage + exchange txn + SEBI charges)
+    gst = 0.18 * (brokerage + txn_charges + sebi_charges)
+
+    return round(brokerage + stt + txn_charges + sebi_charges + stamp_duty + gst, 2)
+
+
+def calc_report_metrics(daily_rows, all_trades, overall_pnl):
+    day_pnls = [float(d.get("pnl") or 0.0) for d in daily_rows]
+    trade_pnls = [float(t.get("pnl") or 0.0) for t in all_trades]
+
+    max_day_profit = round(max(day_pnls), 2) if day_pnls else 0.0
+    max_day_loss = round(min(day_pnls), 2) if day_pnls else 0.0
+    max_trade_profit = round(max(trade_pnls), 2) if trade_pnls else 0.0
+    max_trade_loss = round(min(trade_pnls), 2) if trade_pnls else 0.0
+
+    max_profit = max(max_day_profit, max_trade_profit) if (day_pnls or trade_pnls) else 0.0
+    max_loss = min(max_day_loss, max_trade_loss) if (day_pnls or trade_pnls) else 0.0
+
+    total_trades = len(trade_pnls)
+    expectancy = round(overall_pnl / total_trades, 2) if total_trades > 0 else 0.0
+
+    sharpe_ratio = 0.0
+    series = day_pnls if len(day_pnls) >= 2 else trade_pnls
+    if len(series) >= 2:
+        mean_r = sum(series) / len(series)
+        var_r = sum((x - mean_r) ** 2 for x in series) / (len(series) - 1)
+        std_r = math.sqrt(var_r)
+        if std_r > 1e-9:
+            # Annualized Sharpe for daily series (sqrt(252))
+            factor = math.sqrt(252) if len(day_pnls) >= 2 else 1.0
+            sharpe_ratio = round((mean_r / std_r) * factor, 2)
+
+    return {
+        "sharpe_ratio": sharpe_ratio,
+        "expectancy": expectancy,
+        "max_profit": round(max_profit, 2),
+        "max_loss": round(max_loss, 2),
+        "max_day_profit": max_day_profit,
+        "max_day_loss": max_day_loss,
+        "max_trade_profit": max_trade_profit,
+        "max_trade_loss": max_trade_loss,
+        "total_trades": total_trades,
+    }
 
 
 def fetch_broker_margin(token=None, force=False):
@@ -351,9 +418,6 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
     anchor_d = ref_date or ist_now().date()
     rows = _load_instruments(idx)
 
-    # Pass 1: Match index/symbol + strike + expiry >= anchor_d
-    # Pass 2: Match strike + expiry >= anchor_d (any option row for that strike)
-    # Pass 3: Match strike across all expiries (nearest >= anchor_d or latest available)
     for mode in ("strict", "strike_future", "any_strike"):
         candidates = []
         for r in rows:
@@ -369,7 +433,15 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
                 tsym = (r.get("tradingsymbol") or "").strip().upper()
                 ikey = (r.get("instrument_key") or "").strip().upper()
                 if idx == "NIFTY":
-                    matched = (sym_name == "NIFTY" or tsym.startswith("NIFTY")) and not sym_name.startswith("BANKNIFTY") and not tsym.startswith("BANKNIFTY") and not sym_name.startswith("FINNIFTY") and not tsym.startswith("FINNIFTY") and not sym_name.startswith("MIDCPNIFTY") and not tsym.startswith("MIDCPNIFTY")
+                    matched = (
+                        (sym_name == "NIFTY" or tsym.startswith("NIFTY"))
+                        and not sym_name.startswith("BANKNIFTY")
+                        and not tsym.startswith("BANKNIFTY")
+                        and not sym_name.startswith("FINNIFTY")
+                        and not tsym.startswith("FINNIFTY")
+                        and not sym_name.startswith("MIDCPNIFTY")
+                        and not tsym.startswith("MIDCPNIFTY")
+                    )
                 elif idx == "BANKNIFTY":
                     matched = (sym_name == "BANKNIFTY" or tsym.startswith("BANKNIFTY"))
                 else:
@@ -486,16 +558,20 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
     days_clamped = max(1, min(int(days or 5), 1825))
     cache_key = (tok[-12:], inst_key, unit, str(interval), days_clamped)
     cached = _hist_cache.get(cache_key)
-    if cached and (time.time() - cached["ts"]) < 180:
+    if cached and (time.time() - cached["ts"]) < 300:
         return cached["rows"]
 
     enc_key = requests.utils.quote(inst_key, safe="")
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
-    interval_paths = ["day"] if unit == "days" else ([f"{interval}minute", f"{interval}minutes"] if str(interval) == "1" else [f"{interval}minute"])
+    interval_paths = (
+        ["day"]
+        if unit == "days"
+        else ([f"{interval}minute", f"{interval}minutes"] if str(interval) == "1" else [f"{interval}minute"])
+    )
 
-    effective_days = min(days_clamped, 60) if unit == "minutes" else min(days_clamped, 1825)
+    effective_days = min(days_clamped, 120) if unit == "minutes" else min(days_clamped, 1825)
     calendar_span = max(14, int(effective_days * 1.45) + 14)
-    chunk_days = 180 if unit == "days" else 25
+    chunk_days = 180 if unit == "days" else 30
     end_d = ist_now().date()
     start_d = end_d - timedelta(days=calendar_span)
 
@@ -980,7 +1056,9 @@ def api_bt():
         if "trail_step_pts" in b and b.get("trail_step_pts") is not None:
             cfg["trail_step_pts"] = round(abs(float(b.get("trail_step_pts"))), 2)
 
+        deduct_charges = bool(b.get("deduct_charges", b.get("include_charges", False)))
         idx = norm_idx(cfg["index"])
+        exch_code = "BSE" if idx == "SENSEX" else "NSE"
         lots = max(1, int(cfg["lots"]))
         lot_sz = get_lot_size(idx)
         cfg["lot_size"] = lot_sz
@@ -1016,18 +1094,21 @@ def api_bt():
                     "target_profit": tgt, "max_loss": ml,
                     "init_sl_pts": init_sl_pts, "trail_step_pts": trail_step_pts,
                     "data_source": "NO_TOKEN_OR_CSV", "overall_pnl": 0.0,
+                    "net_pnl": 0.0, "total_charges": 0.0, "deduct_charges": deduct_charges,
+                    "estimated_avg_margin": 0.0, "sharpe_ratio": 0.0,
+                    "expectancy": 0.0, "max_profit": 0.0, "max_loss_metric": 0.0,
                     "win_days": 0, "loss_days": 0, "total_days": 0,
                     "monthly": [], "daily": [],
                 })
             try:
-                u_c = fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=min(days, 60), token=tok)
+                u_c = fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=days, token=tok)
                 for c in u_c:
                     by_day.setdefault(c["date"], []).append(c)
             except Exception as e:
                 errors.append(f"Upstox 1m index: {e}")
 
             try:
-                u_1d = fetch_upstox_historical(idx_key, unit="days", days=days + 10, token=tok)
+                u_1d = fetch_upstox_historical(idx_key, unit="days", days=days + 15, token=tok)
                 for dc in u_1d:
                     daily_close_map[dc["date"]] = round(float(dc["close"]), 2)
             except Exception as e:
@@ -1042,6 +1123,9 @@ def api_bt():
                 "target_profit": tgt, "max_loss": ml,
                 "init_sl_pts": init_sl_pts, "trail_step_pts": trail_step_pts,
                 "data_source": "UPSTOX_EMPTY", "overall_pnl": 0.0,
+                "net_pnl": 0.0, "total_charges": 0.0, "deduct_charges": deduct_charges,
+                "estimated_avg_margin": 0.0, "sharpe_ratio": 0.0,
+                "expectancy": 0.0, "max_profit": 0.0, "max_loss_metric": 0.0,
                 "win_days": 0, "loss_days": 0, "total_days": 0,
                 "monthly": [], "daily": [],
             })
@@ -1052,7 +1136,9 @@ def api_bt():
                 daily_close_map[d_key] = round(float(by_day[d_key][-1]["close"]), 2)
 
         sel_days = all_sorted_days[-days:]
-        daily, monthly_d, overall, w_days, l_days = [], {}, 0.0, 0, 0
+        daily, monthly_d, all_trades_flat = [], {}, []
+        gross_overall, net_overall, total_charges_all, w_days, l_days = 0.0, 0.0, 0.0, 0, 0
+        entry_notionals = []
         real_opt_days = 0
         strike_opt_cache = {}
 
@@ -1071,8 +1157,8 @@ def api_bt():
                 pe_k_used = k_info.get("pe_instrument_key") or ""
                 exp_used = k_info.get("expiry") or ""
                 if ce_k_used and pe_k_used:
-                    ce_c = fetch_upstox_historical(ce_k_used, unit="minutes", interval="1", days=min(days, 60), token=tok)
-                    pe_c = fetch_upstox_historical(pe_k_used, unit="minutes", interval="1", days=min(days, 60), token=tok)
+                    ce_c = fetch_upstox_historical(ce_k_used, unit="minutes", interval="1", days=days, token=tok)
+                    pe_c = fetch_upstox_historical(pe_k_used, unit="minutes", interval="1", days=days, token=tok)
                     c_map = {f"{x['date']} {x['time']}": x for x in ce_c}
                     p_map = {f"{x['date']} {x['time']}": x for x in pe_c}
                     if c_map and p_map:
@@ -1081,6 +1167,28 @@ def api_bt():
                 pass
             strike_opt_cache[cache_k] = res_pair
             return res_pair
+
+        def _record_trade(trade_list, strike_v, side_v, e_tm, e_px, x_tm, x_px, t_sl, raw_pnl_val, rsn):
+            gross_p = round(float(raw_pnl_val), 2)
+            chg_p = calc_upstox_fno_trade_charges(e_px, x_px, qty, exchange=exch_code)
+            net_p = round(gross_p - chg_p, 2) if deduct_charges else gross_p
+            entry_notionals.append(float(e_px) * qty)
+            rec = {
+                "strike": f"{strike_v}{side_v}",
+                "entry_time": e_tm,
+                "entry_price": round(float(e_px), 2),
+                "exit_time": x_tm,
+                "exit_price": round(float(x_px), 2),
+                "trail_sl": round(float(t_sl), 2),
+                "gross_pnl": gross_p,
+                "charges": chg_p,
+                "net_pnl": net_p,
+                "pnl": net_p,
+                "reason": rsn,
+            }
+            trade_list.append(rec)
+            all_trades_flat.append(rec)
+            return gross_p, chg_p, net_p
 
         for ds in sel_days:
             cs = by_day[ds]
@@ -1116,11 +1224,16 @@ def api_bt():
             peak_px = 0.0
             trail_sl = 0.0
             entry_time = ""
-            realized_day = 0.0
+            gross_day = 0.0
+            charges_day = 0.0
+            net_day = 0.0
             trades = 0
             trade_list = []
             reason = "Close" if opt_real_d else "No Real Option 1m Candles"
             day_locked = False
+
+            def _active_day_pnl():
+                return net_day if deduct_charges else gross_day
 
             for i in range(start_i, len(cs)):
                 if day_locked or not opt_real_d:
@@ -1136,44 +1249,37 @@ def api_bt():
                     if opt_o is not None:
                         if pos is not None and pos != side:
                             raw_leg_pnl = (opt_o - ent) * qty
-                            proj_pnl = realized_day + raw_leg_pnl
+                            est_chg = calc_upstox_fno_trade_charges(ent, opt_o, qty, exchange=exch_code)
+                            leg_eff = (raw_leg_pnl - est_chg) if deduct_charges else raw_leg_pnl
+                            proj_pnl = _active_day_pnl() + leg_eff
+
                             if tgt > 0 and proj_pnl >= tgt:
-                                capped_leg = round(tgt - realized_day, 2)
-                                realized_day = round(tgt, 2)
-                                exit_px = round(ent + (capped_leg / qty if qty else 0.0), 2)
-                                trade_list.append({
-                                    "strike": f"{strike_val}{pos}", "entry_time": entry_time,
-                                    "entry_price": round(ent, 2), "exit_time": tm_s,
-                                    "exit_price": exit_px, "trail_sl": round(trail_sl, 2),
-                                    "pnl": capped_leg, "reason": "Target Hit (Day Locked)",
-                                })
+                                capped_eff = round(tgt - _active_day_pnl(), 2)
+                                exit_px = round(ent + (capped_eff / qty if qty else 0.0), 2)
+                                gp, cp, np_v = _record_trade(trade_list, strike_val, pos, entry_time, ent, tm_s, exit_px, trail_sl, (exit_px - ent) * qty, "Target Hit (Day Locked)")
+                                gross_day = round(gross_day + gp, 2)
+                                charges_day = round(charges_day + cp, 2)
+                                net_day = round(net_day + np_v, 2)
                                 pos = None
                                 reason = "Target"
                                 day_locked = True
                                 break
                             if ml < 0 and proj_pnl <= ml:
-                                capped_leg = round(ml - realized_day, 2)
-                                realized_day = round(ml, 2)
-                                exit_px = round(ent + (capped_leg / qty if qty else 0.0), 2)
-                                trade_list.append({
-                                    "strike": f"{strike_val}{pos}", "entry_time": entry_time,
-                                    "entry_price": round(ent, 2), "exit_time": tm_s,
-                                    "exit_price": exit_px, "trail_sl": round(trail_sl, 2),
-                                    "pnl": capped_leg, "reason": "MaxLoss Hit (Day Locked)",
-                                })
+                                capped_eff = round(ml - _active_day_pnl(), 2)
+                                exit_px = round(ent + (capped_eff / qty if qty else 0.0), 2)
+                                gp, cp, np_v = _record_trade(trade_list, strike_val, pos, entry_time, ent, tm_s, exit_px, trail_sl, (exit_px - ent) * qty, "MaxLoss Hit (Day Locked)")
+                                gross_day = round(gross_day + gp, 2)
+                                charges_day = round(charges_day + cp, 2)
+                                net_day = round(net_day + np_v, 2)
                                 pos = None
                                 reason = "MaxLoss"
                                 day_locked = True
                                 break
 
-                            t_pnl = round(raw_leg_pnl, 2)
-                            realized_day = round(realized_day + t_pnl, 2)
-                            trade_list.append({
-                                "strike": f"{strike_val}{pos}", "entry_time": entry_time,
-                                "entry_price": round(ent, 2), "exit_time": tm_s,
-                                "exit_price": round(opt_o, 2), "trail_sl": round(trail_sl, 2),
-                                "pnl": t_pnl, "reason": f"Flip to {side}",
-                            })
+                            gp, cp, np_v = _record_trade(trade_list, strike_val, pos, entry_time, ent, tm_s, opt_o, trail_sl, raw_leg_pnl, f"Flip to {side}")
+                            gross_day = round(gross_day + gp, 2)
+                            charges_day = round(charges_day + cp, 2)
+                            net_day = round(net_day + np_v, 2)
                             pos = None
 
                         if not day_locked and pos != side:
@@ -1194,25 +1300,19 @@ def api_bt():
                             peak_px = cur_opt_c
                         trail_sl = compute_trail_sl(ent, peak_px, trail_sl, init_sl_pts, trail_step_pts)
                         if trail_sl > 0 and cur_opt_c <= trail_sl:
-                            t_pnl = round((trail_sl - ent) * qty, 2)
-                            realized_day = round(realized_day + t_pnl, 2)
-                            trade_list.append({
-                                "strike": f"{strike_val}{pos}", "entry_time": entry_time,
-                                "entry_price": round(ent, 2), "exit_time": tm_s,
-                                "exit_price": round(trail_sl, 2), "trail_sl": round(trail_sl, 2),
-                                "pnl": t_pnl, "reason": "Trail SL",
-                            })
+                            gp, cp, np_v = _record_trade(trade_list, strike_val, pos, entry_time, ent, tm_s, trail_sl, trail_sl, (trail_sl - ent) * qty, "Trail SL")
+                            gross_day = round(gross_day + gp, 2)
+                            charges_day = round(charges_day + cp, 2)
+                            net_day = round(net_day + np_v, 2)
                             pos = None
                             trail_sl = 0.0
                             peak_px = 0.0
                             reason = "Trail SL"
-                            if tgt > 0 and realized_day >= tgt:
-                                realized_day = round(tgt, 2)
+                            if tgt > 0 and _active_day_pnl() >= tgt:
                                 day_locked = True
                                 reason = "Target"
                                 break
-                            if ml < 0 and realized_day <= ml:
-                                realized_day = round(ml, 2)
+                            if ml < 0 and _active_day_pnl() <= ml:
                                 day_locked = True
                                 reason = "MaxLoss"
                                 break
@@ -1220,31 +1320,28 @@ def api_bt():
                 if pos is not None and not day_locked:
                     cur_opt_c = _opt_price(pos, ds, tm_s, use_open=False)
                     if cur_opt_c is not None:
-                        cur_pnl = realized_day + (cur_opt_c - ent) * qty
+                        raw_cur = (cur_opt_c - ent) * qty
+                        chg_cur = calc_upstox_fno_trade_charges(ent, cur_opt_c, qty, exchange=exch_code)
+                        eff_cur = (raw_cur - chg_cur) if deduct_charges else raw_cur
+                        cur_pnl = _active_day_pnl() + eff_cur
                         if tgt > 0 and cur_pnl >= tgt:
-                            capped_leg = round(tgt - realized_day, 2)
-                            realized_day = round(tgt, 2)
-                            exit_px = round(ent + (capped_leg / qty if qty else 0.0), 2)
-                            trade_list.append({
-                                "strike": f"{strike_val}{pos}", "entry_time": entry_time,
-                                "entry_price": round(ent, 2), "exit_time": tm_s,
-                                "exit_price": exit_px, "trail_sl": round(trail_sl, 2),
-                                "pnl": capped_leg, "reason": "Target Hit (Day Locked)",
-                            })
+                            capped_eff = round(tgt - _active_day_pnl(), 2)
+                            exit_px = round(ent + (capped_eff / qty if qty else 0.0), 2)
+                            gp, cp, np_v = _record_trade(trade_list, strike_val, pos, entry_time, ent, tm_s, exit_px, trail_sl, (exit_px - ent) * qty, "Target Hit (Day Locked)")
+                            gross_day = round(gross_day + gp, 2)
+                            charges_day = round(charges_day + cp, 2)
+                            net_day = round(net_day + np_v, 2)
                             pos = None
                             day_locked = True
                             reason = "Target"
                             break
                         if ml < 0 and cur_pnl <= ml:
-                            capped_leg = round(ml - realized_day, 2)
-                            realized_day = round(ml, 2)
-                            exit_px = round(ent + (capped_leg / qty if qty else 0.0), 2)
-                            trade_list.append({
-                                "strike": f"{strike_val}{pos}", "entry_time": entry_time,
-                                "entry_price": round(ent, 2), "exit_time": tm_s,
-                                "exit_price": exit_px, "trail_sl": round(trail_sl, 2),
-                                "pnl": capped_leg, "reason": "MaxLoss Hit (Day Locked)",
-                            })
+                            capped_eff = round(ml - _active_day_pnl(), 2)
+                            exit_px = round(ent + (capped_eff / qty if qty else 0.0), 2)
+                            gp, cp, np_v = _record_trade(trade_list, strike_val, pos, entry_time, ent, tm_s, exit_px, trail_sl, (exit_px - ent) * qty, "MaxLoss Hit (Day Locked)")
+                            gross_day = round(gross_day + gp, 2)
+                            charges_day = round(charges_day + cp, 2)
+                            net_day = round(net_day + np_v, 2)
                             pos = None
                             day_locked = True
                             reason = "MaxLoss"
@@ -1259,21 +1356,22 @@ def api_bt():
                 last_c = cs[-1]
                 last_opt = _opt_price(pos, ds, last_c["time"], use_open=False)
                 if last_opt is not None:
-                    t_pnl = round((last_opt - ent) * qty, 2)
-                    realized_day = round(realized_day + t_pnl, 2)
-                    trade_list.append({
-                        "strike": f"{strike_val}{pos}", "entry_time": entry_time,
-                        "entry_price": round(ent, 2), "exit_time": last_c["time"],
-                        "exit_price": round(last_opt, 2), "trail_sl": round(trail_sl, 2),
-                        "pnl": t_pnl, "reason": "Day End",
-                    })
+                    gp, cp, np_v = _record_trade(trade_list, strike_val, pos, entry_time, ent, last_c["time"], last_opt, trail_sl, (last_opt - ent) * qty, "Day End")
+                    gross_day = round(gross_day + gp, 2)
+                    charges_day = round(charges_day + cp, 2)
+                    net_day = round(net_day + np_v, 2)
 
-            dpnl = round(realized_day, 2)
-            overall = round(overall + dpnl, 2)
-            if dpnl > 0:
+            dpnl_disp = round(net_day if deduct_charges else gross_day, 2)
+            gross_overall = round(gross_overall + gross_day, 2)
+            total_charges_all = round(total_charges_all + charges_day, 2)
+            net_overall = round(gross_overall - total_charges_all, 2)
+            overall_disp = round(net_overall if deduct_charges else gross_overall, 2)
+
+            if dpnl_disp > 0:
                 w_days += 1
-            elif dpnl < 0:
+            elif dpnl_disp < 0:
                 l_days += 1
+
             daily.append({
                 "date": ds,
                 "expiry_used": exp_used,
@@ -1283,20 +1381,25 @@ def api_bt():
                 "pe_key": pe_k_used,
                 "opt_feed": "UPSTOX_1M_OPT_REAL" if opt_real_d else "NO_UPSTOX_OPT_1M",
                 "ref_used": round(ref_d, 2),
-                "pnl": dpnl,
-                "cum_pnl": overall,
+                "gross_pnl": round(gross_day, 2),
+                "charges": round(charges_day, 2),
+                "net_pnl": round(gross_day - charges_day, 2),
+                "pnl": dpnl_disp,
+                "cum_pnl": overall_disp,
                 "trades": trades,
                 "trade_details": trade_list,
-                "status": "PROFIT" if dpnl > 0 else ("LOSS" if dpnl < 0 else "FLAT"),
+                "status": "PROFIT" if dpnl_disp > 0 else ("LOSS" if dpnl_disp < 0 else "FLAT"),
                 "exit_reason": reason,
             })
             mk = ds[:7]
-            m = monthly_d.setdefault(mk, {"month": mk, "pnl": 0.0, "win_days": 0, "loss_days": 0, "trades": 0})
-            m["pnl"] = round(m["pnl"] + dpnl, 2)
+            m = monthly_d.setdefault(mk, {"month": mk, "pnl": 0.0, "gross_pnl": 0.0, "charges": 0.0, "win_days": 0, "loss_days": 0, "trades": 0})
+            m["gross_pnl"] = round(m["gross_pnl"] + gross_day, 2)
+            m["charges"] = round(m["charges"] + charges_day, 2)
+            m["pnl"] = round(m["pnl"] + dpnl_disp, 2)
             m["trades"] += trades
-            if dpnl > 0:
+            if dpnl_disp > 0:
                 m["win_days"] += 1
-            elif dpnl < 0:
+            elif dpnl_disp < 0:
                 m["loss_days"] += 1
 
         m_list, m_cum = [], 0.0
@@ -1310,17 +1413,49 @@ def api_bt():
         else:
             src = f"{src} (No Option 1m Candles Returned by Upstox)"
 
+        overall_disp = round(net_overall if deduct_charges else gross_overall, 2)
+        metrics = calc_report_metrics(daily, all_trades_flat, overall_disp)
+        est_avg_margin = round(sum(entry_notionals) / len(entry_notionals), 2) if entry_notionals else 0.0
+
         return jsonify({
-            "ok": True, "index": idx, "lots": lots, "lot_size": lot_sz, "qty": qty,
-            "target_profit": tgt, "max_loss": ml, "init_sl_pts": init_sl_pts,
-            "trail_step_pts": trail_step_pts, "data_source": src,
-            "overall_pnl": overall, "win_days": w_days, "loss_days": l_days,
-            "total_days": len(daily), "monthly": m_list, "daily": daily,
+            "ok": True,
+            "index": idx,
+            "lots": lots,
+            "lot_size": lot_sz,
+            "qty": qty,
+            "target_profit": tgt,
+            "max_loss": ml,
+            "init_sl_pts": init_sl_pts,
+            "trail_step_pts": trail_step_pts,
+            "deduct_charges": deduct_charges,
+            "gross_pnl": gross_overall,
+            "total_charges": total_charges_all,
+            "net_pnl": net_overall,
+            "overall_pnl": overall_disp,
+            "estimated_avg_margin": est_avg_margin,
+            "sharpe_ratio": metrics["sharpe_ratio"],
+            "expectancy": metrics["expectancy"],
+            "max_profit": metrics["max_profit"],
+            "max_loss_metric": metrics["max_loss"],
+            "max_day_profit": metrics["max_day_profit"],
+            "max_day_loss": metrics["max_day_loss"],
+            "max_trade_profit": metrics["max_trade_profit"],
+            "max_trade_loss": metrics["max_trade_loss"],
+            "total_trades": metrics["total_trades"],
+            "data_source": src,
+            "win_days": w_days,
+            "loss_days": l_days,
+            "total_days": len(daily),
+            "monthly": m_list,
+            "daily": daily,
         })
     except Exception as e:
         return jsonify({
             "ok": False, "error": str(e), "data_source": "ERROR",
-            "overall_pnl": 0.0, "win_days": 0, "loss_days": 0, "total_days": 0,
+            "overall_pnl": 0.0, "net_pnl": 0.0, "total_charges": 0.0,
+            "estimated_avg_margin": 0.0, "sharpe_ratio": 0.0, "expectancy": 0.0,
+            "max_profit": 0.0, "max_loss_metric": 0.0,
+            "win_days": 0, "loss_days": 0, "total_days": 0,
             "monthly": [], "daily": [],
         }), 200
 
