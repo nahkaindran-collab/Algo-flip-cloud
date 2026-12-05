@@ -82,7 +82,7 @@
   <div class="header">
     <div>
       <h1>FlipCore Algo Terminal</h1>
-      <p>Arm 09:00 &bull; Open 09:15 IST &bull; Step-Up Trailing SL (5 / 10 / 15 / 20 pts) &bull; Real Historical Backtest</p>
+      <p>Arm 09:00 &bull; Open 09:15 IST &bull; Custom Trail SL (0&ndash;1000 pts) &amp; Exact Custom Target/MaxLoss</p>
     </div>
     <div class="badges">
       <span id="b_mode" class="badge paper">PAPER</span>
@@ -96,7 +96,7 @@
     <div class="metric">
       <div class="k">Day P&amp;L</div>
       <div id="m_pnl" class="v pos">Rs.0.00</div>
-      <div id="m_pnl_sub" class="d">Tgt Rs.0 | SL Rs.0 | Trail 5.0pt</div>
+      <div id="m_pnl_sub" class="d">Tgt Rs.0 | SL Rs.0 | Trail 5pt</div>
     </div>
     <div class="metric">
       <div class="k">Active Position</div>
@@ -105,8 +105,8 @@
     </div>
     <div class="metric">
       <div class="k">Index Spot</div>
-      <div id="m_spot" class="v">25598.00</div>
-      <div id="m_ref" class="d">09:15 Ref: 25598.00</div>
+      <div id="m_spot" class="v">25598.25</div>
+      <div id="m_ref" class="d">09:15 Ref: 25598.25</div>
     </div>
     <div class="metric">
       <div class="k">ATM Strike</div>
@@ -133,7 +133,7 @@
 
   <div class="panel">
     <div class="panel-head">
-      <h2>Strategy &amp; Risk Parameters (Set Target=0 &amp; SL=0 for Pure Trail SL)</h2>
+      <h2>Strategy &amp; Risk Parameters (Enter Any Number: 0&ndash;1000 Pts &amp; Any Rs. Amount)</h2>
       <span id="qty_pill" class="badge paper">Lot Size: 65 &bull; Qty: 65</span>
     </div>
     <div class="grid-4">
@@ -146,22 +146,14 @@
           <option value="SENSEX">SENSEX</option>
         </select>
       </div>
-      <div><label>Lots</label><input id="lots" type="number" min="1" value="1" oninput="updateLotQtyUI()"></div>
+      <div><label>Lots</label><input id="lots" type="number" min="1" step="1" value="1" oninput="updateLotQtyUI()"></div>
       <div><label>Lot Size (Auto)</label><input id="lot_size_view" type="text" value="65" readonly></div>
       <div><label>Prev Day Close</label><input id="prev_close" type="number" step="0.05" value="25648.45" onchange="pullKeys()"></div>
-      <div><label>Reference Line (09:15 1m Close)</label><input id="ref_line" type="number" step="0.05" value="25598.0"></div>
-      <div><label>Overall Target (Rs., 0 = Off)</label><input id="target_profit" type="number" step="50" value="0" onchange="syncBtTgt()"></div>
-      <div><label>Overall Max Loss (Rs., 0 = Off)</label><input id="max_loss" type="number" step="50" value="0"></div>
-      <div><label>Initial SL (Points)</label><input id="init_sl_pts" type="number" step="1" min="0" value="10"></div>
-      <div>
-        <label>Trail SL Step (Points)</label>
-        <select id="trail_step_pts">
-          <option value="5" selected>5 Points</option>
-          <option value="10">10 Points</option>
-          <option value="15">15 Points</option>
-          <option value="20">20 Points</option>
-        </select>
-      </div>
+      <div><label>Reference Line (09:15 1m Close)</label><input id="ref_line" type="number" step="0.05" value="25598.25"></div>
+      <div><label>Overall Target (Rs., 0 = Off)</label><input id="target_profit" type="number" step="0.01" min="0" value="0" placeholder="e.g. 1000, 1250, 1270" onchange="syncBtTgt()"></div>
+      <div><label>Overall Max Loss (Rs., 0 = Off)</label><input id="max_loss" type="number" step="0.01" value="0" placeholder="e.g. -1270 or 1270"></div>
+      <div><label>Initial SL (0&ndash;1000 Pts)</label><input id="init_sl_pts" type="number" step="0.05" min="0" max="1000" value="10" placeholder="0 to 1000"></div>
+      <div><label>Trail SL Step (0&ndash;1000 Pts)</label><input id="trail_step_pts" type="number" step="0.05" min="0" max="1000" value="5" placeholder="Any pts 0-1000"></div>
       <div><label>Arm Time (IST)</label><input id="arm_time" type="text" value="09:00"></div>
       <div><label>Market Open (IST)</label><input id="open_time" type="text" value="09:15"></div>
       <div><label>Auto Close (IST)</label><input id="close_time" type="text" value="15:25"></div>
@@ -195,10 +187,10 @@
   </div>
 
   <div class="panel">
-    <div class="panel-head"><h2>Backtest Engine (Real Historical Data Only &bull; Step-Up Trail SL)</h2></div>
+    <div class="panel-head"><h2>Backtest Engine (Real Historical Data Only &bull; Exact Custom Amounts &amp; Trail SL)</h2></div>
     <div class="bt-row">
       <div><label>Trading Days</label><input id="bt_days" type="number" min="1" max="60" value="5"></div>
-      <div><label>Daily Target (Rs., 0 = Off)</label><input id="bt_target" type="number" step="50" value="0"></div>
+      <div><label>Daily Target (Rs., 0 = Off)</label><input id="bt_target" type="number" step="0.01" min="0" value="0" placeholder="Matches Target"></div>
       <button class="btn-primary" style="margin:0;" onclick="runBt()">RUN BACKTEST</button>
     </div>
     <div style="margin-top:8px; font-size:12px; color:#cbd5e1;">
@@ -357,11 +349,11 @@ async function saveCfg() {
     index: idx,
     lots: parseInt(document.getElementById('lots').value || '1'),
     prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
-    ref_line: parseFloat(document.getElementById('ref_line').value || '25598.0'),
+    ref_line: parseFloat(document.getElementById('ref_line').value || '25598.25'),
     target_profit: parseFloat(document.getElementById('target_profit').value || '0'),
     max_loss: parseFloat(document.getElementById('max_loss').value || '0'),
-    init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '10'),
-    trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '5'),
+    init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '0'),
+    trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '0'),
     arm_time: document.getElementById('arm_time').value.trim() || '09:00',
     open_time: document.getElementById('open_time').value.trim() || '09:15',
     close_time: document.getElementById('close_time').value.trim() || '15:25',
@@ -401,7 +393,7 @@ async function ctrl(cmd) {
 async function runBt() {
   const tgt = parseFloat(document.getElementById('bt_target').value || document.getElementById('target_profit').value || '0');
   const ml = parseFloat(document.getElementById('max_loss').value || '0');
-  document.getElementById('bt_summary').innerHTML = 'Fetching real historical market candles &amp; running step-up Trail SL backtest...';
+  document.getElementById('bt_summary').innerHTML = 'Fetching real historical market candles &amp; running backtest with exact custom values...';
   document.getElementById('bt_details').innerHTML = '';
   const r = await fetch('/api/backtest', {
     method: 'POST',
@@ -410,11 +402,11 @@ async function runBt() {
       index: document.getElementById('index').value,
       lots: parseInt(document.getElementById('lots').value || '1'),
       prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
-      ref_line: parseFloat(document.getElementById('ref_line').value || '25598.0'),
+      ref_line: parseFloat(document.getElementById('ref_line').value || '25598.25'),
       target_profit: tgt,
       max_loss: ml,
-      init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '10'),
-      trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '5'),
+      init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '0'),
+      trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '0'),
       days: parseInt(document.getElementById('bt_days').value || '5'),
       use_day_first_candle_ref: document.getElementById('bt_day_1m_ref').checked
     })
@@ -472,7 +464,7 @@ function renderState(st, cfg, lotSizes) {
     document.getElementById('max_loss').value = cfg.max_loss ?? 0;
     document.getElementById('bt_target').value = cfg.target_profit ?? 0;
     if (cfg.init_sl_pts !== undefined) document.getElementById('init_sl_pts').value = cfg.init_sl_pts;
-    if (cfg.trail_step_pts !== undefined) document.getElementById('trail_step_pts').value = String(cfg.trail_step_pts);
+    if (cfg.trail_step_pts !== undefined) document.getElementById('trail_step_pts').value = cfg.trail_step_pts;
     if (cfg.arm_time) document.getElementById('arm_time').value = cfg.arm_time;
     if (cfg.open_time) document.getElementById('open_time').value = cfg.open_time;
     if (cfg.close_time) document.getElementById('close_time').value = cfg.close_time;
