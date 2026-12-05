@@ -53,6 +53,7 @@ st = {
     "broker_margin": None,
     "broker_margin_status": "NOT_LOADED",
     "position": None,
+    "active_side": 0,
     "entry_price": 0.0,
     "peak_price": 0.0,
     "trail_sl_price": 0.0,
@@ -561,7 +562,6 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
         else ([f"{interval}minute", f"{interval}minutes"] if str(interval) == "1" else [f"{interval}minute"])
     )
 
-    # Speed optimization for 100d / 1Y / 3Y / 5Y backtests
     if unit == "days":
         effective_days = min(days_clamped, 1825)
         calendar_span = max(14, int(effective_days * 1.45) + 14)
@@ -796,14 +796,16 @@ def step_engine_if_due():
                 st["total_pnl"] = flip_pnl
             place_upstox_order(side, "BUY", qty)
             st["position"] = side
+            st["active_side"] = 1 if side == "CE" else -1
             st["entry_price"] = opt_p
             st["peak_price"] = opt_p
             st["current_option_ltp"] = opt_p
             st["trail_sl_price"] = compute_trail_sl(opt_p, opt_p, 0.0, init_sl_pts, trail_step_pts)
 
-        if new_spot > ref and st["position"] != "CE":
+        # State-change flip only: active_side != 1 for CE, active_side != -1 for PE
+        if new_spot > ref and int(st.get("active_side") or 0) != 1 and st["position"] != "CE":
             st["pending_side"] = "CE"
-        elif new_spot < ref and st["position"] != "PE":
+        elif new_spot < ref and int(st.get("active_side") or 0) != -1 and st["position"] != "PE":
             st["pending_side"] = "PE"
     except Exception as e:
         add_log(f"Engine safe catch: {e}")
@@ -1003,9 +1005,11 @@ def api_ctrl(cmd):
         if st["position"] in ("CE", "PE"):
             place_upstox_order(st["position"], "SELL", qty)
             st["position"] = None
+            st["active_side"] = 0
         st["running"] = False
     elif cmd == "reset":
         st["position"] = None
+        st["active_side"] = 0
         st["pending_side"] = None
         st["realized_pnl"] = st["unrealized_pnl"] = st["total_pnl"] = 0.0
         st["stopped_for_day"] = False
@@ -1140,14 +1144,12 @@ def api_bt():
                 daily_close_map[d_key] = round(float(by_day[d_key][-1]["close"]), 2)
 
         sel_days = all_sorted_days[-min(days, len(all_sorted_days)):]
-        # Pre-load instruments once before parallel fetching
         if tok:
             try:
                 _load_instruments(idx)
             except Exception:
                 pass
 
-        strike_opt_cache = {}
         day_strikes = []
         for ds in sel_days:
             prior_dates = [d for d in sorted(daily_close_map.keys()) if d < ds]
@@ -1234,6 +1236,7 @@ def api_bt():
                         return round(float(row["open"] if use_open else row["close"]), 2)
                 return None
 
+            # 09:15 reference price (matches referencePrice on 09:15 candle close)
             if use_1st and cs:
                 ref_d, found915 = _extract_0915_close(cs, cs[0]["close"])
                 if found915:
@@ -1245,7 +1248,9 @@ def api_bt():
                 ref_d = round(float(cfg.get("ref_line") or cs[0]["close"]), 2)
                 start_i = 0
 
+            # Daily reset matching activeSide / position / dailyLocked in indicator
             pos = None
+            active_side = 0
             pending = None
             ent = 0.0
             peak_px = 0.0
@@ -1288,6 +1293,7 @@ def api_bt():
                                 charges_day = round(charges_day + cp, 2)
                                 net_day = round(net_day + np_v, 2)
                                 pos = None
+                                active_side = 0
                                 reason = "Target"
                                 day_locked = True
                                 break
@@ -1299,6 +1305,7 @@ def api_bt():
                                 charges_day = round(charges_day + cp, 2)
                                 net_day = round(net_day + np_v, 2)
                                 pos = None
+                                active_side = 0
                                 reason = "MaxLoss"
                                 day_locked = True
                                 break
@@ -1311,6 +1318,7 @@ def api_bt():
 
                         if not day_locked and pos != side:
                             pos = side
+                            active_side = 1 if side == "CE" else -1
                             ent = opt_o
                             peak_px = opt_o
                             trail_sl = compute_trail_sl(ent, peak_px, 0.0, init_sl_pts, trail_step_pts)
@@ -1359,6 +1367,7 @@ def api_bt():
                             charges_day = round(charges_day + cp, 2)
                             net_day = round(net_day + np_v, 2)
                             pos = None
+                            active_side = 0
                             day_locked = True
                             reason = "Target"
                             break
@@ -1370,13 +1379,15 @@ def api_bt():
                             charges_day = round(charges_day + cp, 2)
                             net_day = round(net_day + np_v, 2)
                             pos = None
+                            active_side = 0
                             day_locked = True
                             reason = "MaxLoss"
                             break
 
-                if sp_c > ref_d and pos != "CE":
+                # Signal only when direction changes (active_side != 1 for CE, active_side != -1 for PE)
+                if sp_c > ref_d and active_side != 1 and pos != "CE":
                     pending = "CE"
-                elif sp_c < ref_d and pos != "PE":
+                elif sp_c < ref_d and active_side != -1 and pos != "PE":
                     pending = "PE"
 
             if not day_locked and pos is not None and cs and opt_real_d:
