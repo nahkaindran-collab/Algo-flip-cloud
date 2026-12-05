@@ -1,4 +1,5 @@
 from flask import Flask, request, jsonify, make_response
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timedelta
 import csv, gzip, io, math, os, time, requests
 
@@ -32,6 +33,7 @@ cfg = {
     "arm_time": "09:00",
     "open_time": "09:15",
     "close_time": "15:25",
+    "manual_locked": False,
     "upstox_api_key": os.environ.get("UPSTOX_API_KEY", ""),
     "upstox_api_secret": os.environ.get("UPSTOX_API_SECRET", ""),
     "upstox_redirect_uri": os.environ.get("UPSTOX_REDIRECT_URI", "https://127.0.0.1/callback"),
@@ -76,6 +78,7 @@ _hist_cache = {}
 _csv_custom_candles = []
 _last_margin_ts = 0.0
 _last_key_try_ts = 0.0
+_http_session = requests.Session()
 
 
 def ist_now():
@@ -163,28 +166,18 @@ def compute_trail_sl(entry_px, peak_px, cur_sl_px, init_sl_pts, step_pts):
 
 
 def calc_upstox_fno_trade_charges(entry_price, exit_price, qty, exchange="NSE"):
-    """
-    Calculates estimated Indian F&O option buy-sell charges (brokerage, STT on sell side,
-    exchange transaction charge, SEBI turnover fee, stamp duty on buy side, and 18% GST).
-    """
     buy_val = max(0.0, float(entry_price or 0.0)) * max(1, int(qty or 1))
     sell_val = max(0.0, float(exit_price or 0.0)) * max(1, int(qty or 1))
     turnover = buy_val + sell_val
     if turnover <= 0:
         return 0.0
 
-    # Brokerage: Upstox flat ₹20 per executed leg (2 legs: BUY + SELL)
     brokerage = 40.0
-    # STT: 0.1% on sell value for equity/index options
     stt = sell_val * 0.001
-    # Exchange txn charges (approx. NSE FO ~0.03503%, BSE FO ~0.0325%)
     exch_rate = 0.000325 if str(exchange).upper() == "BSE" else 0.0003503
     txn_charges = turnover * exch_rate
-    # SEBI charges: ₹10 per crore (0.000001)
     sebi_charges = turnover * 0.000001
-    # Stamp duty: 0.003% on buy value
     stamp_duty = buy_val * 0.00003
-    # GST: 18% on (brokerage + exchange txn + SEBI charges)
     gst = 0.18 * (brokerage + txn_charges + sebi_charges)
 
     return round(brokerage + stt + txn_charges + sebi_charges + stamp_duty + gst, 2)
@@ -212,7 +205,6 @@ def calc_report_metrics(daily_rows, all_trades, overall_pnl):
         var_r = sum((x - mean_r) ** 2 for x in series) / (len(series) - 1)
         std_r = math.sqrt(var_r)
         if std_r > 1e-9:
-            # Annualized Sharpe for daily series (sqrt(252))
             factor = math.sqrt(252) if len(day_pnls) >= 2 else 1.0
             sharpe_ratio = round((mean_r / std_r) * factor, 2)
 
@@ -243,7 +235,7 @@ def fetch_broker_margin(token=None, force=False):
 
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     try:
-        r = requests.get("https://api.upstox.com/v2/user/get-funds-and-margin", headers=headers, timeout=6)
+        r = _http_session.get("https://api.upstox.com/v2/user/get-funds-and-margin", headers=headers, timeout=5)
         if r.status_code == 200:
             data = (r.json() or {}).get("data") or {}
             avail_vals = []
@@ -287,7 +279,7 @@ def validate_upstox_token(token):
         return {"valid": False, "status": "EMPTY", "message": "Token empty"}
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     try:
-        r = requests.get("https://api.upstox.com/v2/user/profile", headers=headers, timeout=6)
+        r = _http_session.get("https://api.upstox.com/v2/user/profile", headers=headers, timeout=5)
         if r.status_code == 200:
             data = (r.json() or {}).get("data") or {}
             uname = data.get("user_name") or data.get("user_id") or "Verified"
@@ -297,11 +289,11 @@ def validate_upstox_token(token):
             add_log(f"Upstox Token Verified: {uname}" + (f" | Margin: Rs.{m_val:.2f}" if m_val is not None else ""))
             return {"valid": True, "status": "VALID", "user": uname, "broker_margin": m_val}
 
-        q = requests.get(
+        q = _http_session.get(
             "https://api.upstox.com/v2/market-quote/ltp",
             params={"instrument_key": "NSE_INDEX|Nifty 50"},
             headers=headers,
-            timeout=6,
+            timeout=5,
         )
         if q.status_code == 200:
             st["token_status"] = "VALID"
@@ -348,7 +340,7 @@ def place_upstox_order(side_side, transaction_type, qty):
         "Content-Type": "application/json",
     }
     try:
-        resp = requests.post("https://api.upstox.com/v2/order/place", json=payload, headers=headers, timeout=8)
+        resp = _http_session.post("https://api.upstox.com/v2/order/place", json=payload, headers=headers, timeout=6)
         body = resp.json() if resp.content else {}
         if resp.status_code in (200, 201) and (body.get("status") == "success" or (body.get("data") or {}).get("order_id")):
             oid = (body.get("data") or {}).get("order_id") or "OK"
@@ -369,7 +361,7 @@ def _load_instruments(idx):
     cached = _inst_cache.get(url)
     if cached and (time.time() - cached["ts"]) < 3600:
         return cached["rows"]
-    resp = requests.get(url, timeout=15)
+    resp = _http_session.get(url, timeout=12)
     resp.raise_for_status()
     raw = gzip.decompress(resp.content).decode("utf-8", errors="ignore")
     rows = list(csv.DictReader(io.StringIO(raw)))
@@ -539,7 +531,7 @@ def _fetch_upstox_range_chunk(enc_key, interval_path, from_s, to_s, headers):
     last_err = None
     for u in urls:
         try:
-            r = requests.get(u, headers=headers, timeout=8)
+            r = _http_session.get(u, headers=headers, timeout=5)
             if r.status_code == 200:
                 body = r.json() or {}
                 data = body.get("data") or {}
@@ -558,7 +550,7 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
     days_clamped = max(1, min(int(days or 5), 1825))
     cache_key = (tok[-12:], inst_key, unit, str(interval), days_clamped)
     cached = _hist_cache.get(cache_key)
-    if cached and (time.time() - cached["ts"]) < 300:
+    if cached and (time.time() - cached["ts"]) < 600:
         return cached["rows"]
 
     enc_key = requests.utils.quote(inst_key, safe="")
@@ -569,29 +561,40 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
         else ([f"{interval}minute", f"{interval}minutes"] if str(interval) == "1" else [f"{interval}minute"])
     )
 
-    effective_days = min(days_clamped, 120) if unit == "minutes" else min(days_clamped, 1825)
-    calendar_span = max(14, int(effective_days * 1.45) + 14)
-    chunk_days = 180 if unit == "days" else 30
+    # Speed optimization for 100d / 1Y / 3Y / 5Y backtests
+    if unit == "days":
+        effective_days = min(days_clamped, 1825)
+        calendar_span = max(14, int(effective_days * 1.45) + 14)
+        chunk_days = 365
+    else:
+        effective_days = min(days_clamped, 60 if days_clamped >= 100 else days_clamped)
+        calendar_span = max(10, int(effective_days * 1.45) + 7)
+        chunk_days = 30
+
     end_d = ist_now().date()
     start_d = end_d - timedelta(days=calendar_span)
+
+    ranges = []
+    cur_end = end_d
+    while cur_end >= start_d:
+        cur_start = max(start_d, cur_end - timedelta(days=chunk_days))
+        ranges.append((cur_start.strftime("%Y-%m-%d"), cur_end.strftime("%Y-%m-%d")))
+        cur_end = cur_start - timedelta(days=1)
 
     merged = {}
     last_err = None
     for iv_path in interval_paths:
-        cur_end = end_d
         chunk_rows = []
         chunk_ok = False
-        while cur_end >= start_d:
-            cur_start = max(start_d, cur_end - timedelta(days=chunk_days))
-            rows_part, err_part = _fetch_upstox_range_chunk(
-                enc_key, iv_path, cur_start.strftime("%Y-%m-%d"), cur_end.strftime("%Y-%m-%d"), headers
-            )
-            if err_part and not rows_part:
-                last_err = err_part
-            else:
-                chunk_ok = True
-                chunk_rows.extend(rows_part)
-            cur_end = cur_start - timedelta(days=1)
+        with ThreadPoolExecutor(max_workers=min(8, max(1, len(ranges)))) as pool:
+            futs = [pool.submit(_fetch_upstox_range_chunk, enc_key, iv_path, fs, ts, headers) for fs, ts in ranges]
+            for fut in as_completed(futs):
+                rows_part, err_part = fut.result()
+                if err_part and not rows_part:
+                    last_err = err_part
+                else:
+                    chunk_ok = True
+                    chunk_rows.extend(rows_part)
         if chunk_ok and chunk_rows:
             for item in chunk_rows:
                 merged[f"{item['date']} {item['time']}"] = item
@@ -669,10 +672,10 @@ def sync_ref(idx, session_date_str=None):
         except Exception as e:
             add_log(f"Upstox sync note: {e}")
 
-        if pc is not None:
+        if not cfg.get("manual_locked") and pc is not None:
             cfg["prev_close"] = round(float(pc), 2)
         st["fixed_strike"] = get_strike(cfg["prev_close"], idx)
-        if ref_v is not None:
+        if not cfg.get("manual_locked") and ref_v is not None:
             cfg["ref_line"] = round(float(ref_v), 2)
             st["index_ltp"] = round(float(ref_v), 2)
         st["data_source"] = src
@@ -848,7 +851,7 @@ def api_upstox_exchange_code():
     if not (code and api_key and api_secret):
         return jsonify({"ok": False, "error": "API Key, API Secret, and Auth Code required"})
     try:
-        r = requests.post(
+        r = _http_session.post(
             "https://api.upstox.com/v2/login/authorization/token",
             data={
                 "code": code,
@@ -858,7 +861,7 @@ def api_upstox_exchange_code():
                 "grant_type": "authorization_code",
             },
             headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"},
-            timeout=8,
+            timeout=6,
         )
         r.raise_for_status()
         data = r.json() or {}
@@ -914,7 +917,7 @@ def api_sync():
     b = request.get_json(force=True) or {}
     if "upstox_access_token" in b and b.get("upstox_access_token"):
         cfg["upstox_access_token"] = str(b.get("upstox_access_token")).strip()
-    if b.get("prev_close"):
+    if b.get("prev_close") and not cfg.get("manual_locked"):
         cfg["prev_close"] = round(float(b.get("prev_close")), 2)
     cfg["index"] = norm_idx(b.get("index") or cfg["index"])
     cfg["lot_size"] = get_lot_size(cfg["index"])
@@ -948,12 +951,13 @@ def api_cfg():
     for k in [
         "mode", "index", "timeframe_min", "lots", "prev_close", "ref_line",
         "target_profit", "max_loss", "init_sl_pts", "trail_step_pts",
-        "arm_time", "open_time", "close_time",
+        "arm_time", "open_time", "close_time", "manual_locked",
         "upstox_api_key", "upstox_api_secret", "upstox_redirect_uri",
         "upstox_access_token", "ce_instrument_key", "pe_instrument_key",
     ]:
         if k in b:
             cfg[k] = b[k]
+    cfg["manual_locked"] = True
     cfg["index"] = norm_idx(cfg["index"])
     cfg["lots"] = max(1, int(cfg.get("lots") or 1))
     cfg["lot_size"] = get_lot_size(cfg["index"])
@@ -971,7 +975,7 @@ def api_cfg():
         validate_upstox_token(cfg["upstox_access_token"])
     if cfg["index"] != old_idx or not cfg.get("ce_instrument_key") or not cfg.get("pe_instrument_key"):
         sync_ref(cfg["index"])
-    add_log(f"Saved Config -> {cfg['mode']} {cfg['index']} Lots={cfg['lots']}x{cfg['lot_size']} Strike={st['fixed_strike']} Ref={cfg['ref_line']:.2f}")
+    add_log(f"Saved & Locked Config -> {cfg['mode']} {cfg['index']} Lots={cfg['lots']}x{cfg['lot_size']} Strike={st['fixed_strike']} Ref={cfg['ref_line']:.2f}")
     return jsonify({
         "status": "ok",
         "config": cfg,
@@ -1063,7 +1067,7 @@ def api_bt():
         lot_sz = get_lot_size(idx)
         cfg["lot_size"] = lot_sz
         qty = lots * lot_sz
-        days = max(1, min(int(b.get("days") or 5), 1825))
+        days = max(1, min(int(b.get("days") or 20), 1825))
         tgt = round(abs(float(cfg.get("target_profit") or 0.0)), 2)
         ml = round(-abs(float(cfg.get("max_loss") or 0.0)), 2)
         init_sl_pts = round(abs(float(cfg.get("init_sl_pts") or 0.0)), 2)
@@ -1077,7 +1081,7 @@ def api_bt():
 
         by_day = {}
         daily_close_map = {}
-        src = "UPSTOX_1M_REAL"
+        src = "UPSTOX_1M_FAST"
         errors = []
 
         if _csv_custom_candles:
@@ -1115,7 +1119,7 @@ def api_bt():
                 errors.append(f"Upstox 1d index: {e}")
 
         if not by_day:
-            err_msg = " ; ".join(errors) if errors else "Upstox returned 0 historical 1m candles for this date/token."
+            err_msg = " ; ".join(errors) if errors else "Upstox returned 0 historical candles for this date/token."
             return jsonify({
                 "ok": False,
                 "error": err_msg,
@@ -1135,38 +1139,61 @@ def api_bt():
             if d_key not in daily_close_map and by_day[d_key]:
                 daily_close_map[d_key] = round(float(by_day[d_key][-1]["close"]), 2)
 
-        sel_days = all_sorted_days[-days:]
+        sel_days = all_sorted_days[-min(days, len(all_sorted_days)):]
+        # Pre-load instruments once before parallel fetching
+        if tok:
+            try:
+                _load_instruments(idx)
+            except Exception:
+                pass
+
+        strike_opt_cache = {}
+        day_strikes = []
+        for ds in sel_days:
+            prior_dates = [d for d in sorted(daily_close_map.keys()) if d < ds]
+            day_prev_close = daily_close_map[prior_dates[-1]] if prior_dates else base_pc
+            strike_val = get_strike(day_prev_close, idx)
+            day_strikes.append((ds, day_prev_close, strike_val))
+
+        unique_keys_to_fetch = {}
+        day_key_meta = {}
+        for ds, _, strike_val in day_strikes:
+            if not tok:
+                continue
+            try:
+                d_obj = datetime.strptime(ds, "%Y-%m-%d").date()
+                k_info = resolve_option_keys(idx, strike_val, ref_date=d_obj, apply_to_cfg=False)
+                ce_k_used = k_info.get("ce_instrument_key") or ""
+                pe_k_used = k_info.get("pe_instrument_key") or ""
+                exp_used = k_info.get("expiry") or ""
+                day_key_meta[ds] = (ce_k_used, pe_k_used, exp_used)
+                if ce_k_used:
+                    unique_keys_to_fetch[ce_k_used] = True
+                if pe_k_used:
+                    unique_keys_to_fetch[pe_k_used] = True
+            except Exception:
+                day_key_meta[ds] = ("", "", "")
+
+        opt_candles_map = {}
+        if tok and unique_keys_to_fetch:
+            opt_days_span = min(days, 60)
+            with ThreadPoolExecutor(max_workers=min(8, len(unique_keys_to_fetch))) as pool:
+                futs = {
+                    pool.submit(fetch_upstox_historical, ok_key, "minutes", "1", opt_days_span, tok): ok_key
+                    for ok_key in unique_keys_to_fetch.keys()
+                }
+                for fut in as_completed(futs):
+                    ok_key = futs[fut]
+                    try:
+                        c_rows = fut.result()
+                        opt_candles_map[ok_key] = {f"{x['date']} {x['time']}": x for x in c_rows}
+                    except Exception:
+                        opt_candles_map[ok_key] = {}
+
         daily, monthly_d, all_trades_flat = [], {}, []
         gross_overall, net_overall, total_charges_all, w_days, l_days = 0.0, 0.0, 0.0, 0, 0
         entry_notionals = []
         real_opt_days = 0
-        strike_opt_cache = {}
-
-        def _get_real_option_maps(day_str, day_strike):
-            cache_k = (day_str, day_strike)
-            if cache_k in strike_opt_cache:
-                return strike_opt_cache[cache_k]
-            res_pair = ({}, {}, False, "", "", "")
-            if not tok:
-                strike_opt_cache[cache_k] = res_pair
-                return res_pair
-            try:
-                d_obj = datetime.strptime(day_str, "%Y-%m-%d").date()
-                k_info = resolve_option_keys(idx, day_strike, ref_date=d_obj, apply_to_cfg=False)
-                ce_k_used = k_info.get("ce_instrument_key") or ""
-                pe_k_used = k_info.get("pe_instrument_key") or ""
-                exp_used = k_info.get("expiry") or ""
-                if ce_k_used and pe_k_used:
-                    ce_c = fetch_upstox_historical(ce_k_used, unit="minutes", interval="1", days=days, token=tok)
-                    pe_c = fetch_upstox_historical(pe_k_used, unit="minutes", interval="1", days=days, token=tok)
-                    c_map = {f"{x['date']} {x['time']}": x for x in ce_c}
-                    p_map = {f"{x['date']} {x['time']}": x for x in pe_c}
-                    if c_map and p_map:
-                        res_pair = (c_map, p_map, True, ce_k_used, pe_k_used, exp_used)
-            except Exception:
-                pass
-            strike_opt_cache[cache_k] = res_pair
-            return res_pair
 
         def _record_trade(trade_list, strike_v, side_v, e_tm, e_px, x_tm, x_px, t_sl, raw_pnl_val, rsn):
             gross_p = round(float(raw_pnl_val), 2)
@@ -1190,12 +1217,12 @@ def api_bt():
             all_trades_flat.append(rec)
             return gross_p, chg_p, net_p
 
-        for ds in sel_days:
+        for ds, day_prev_close, strike_val in day_strikes:
             cs = by_day[ds]
-            prior_dates = [d for d in sorted(daily_close_map.keys()) if d < ds]
-            day_prev_close = daily_close_map[prior_dates[-1]] if prior_dates else base_pc
-            strike_val = get_strike(day_prev_close, idx)
-            ce_map_d, pe_map_d, opt_real_d, ce_k_used, pe_k_used, exp_used = _get_real_option_maps(ds, strike_val)
+            ce_k_used, pe_k_used, exp_used = day_key_meta.get(ds, ("", "", ""))
+            ce_map_d = opt_candles_map.get(ce_k_used, {})
+            pe_map_d = opt_candles_map.get(pe_k_used, {})
+            opt_real_d = bool(ce_map_d and pe_map_d)
             if opt_real_d:
                 real_opt_days += 1
 
