@@ -802,10 +802,9 @@ def step_engine_if_due():
             st["current_option_ltp"] = opt_p
             st["trail_sl_price"] = compute_trail_sl(opt_p, opt_p, 0.0, init_sl_pts, trail_step_pts)
 
-        # State-change flip only: active_side != 1 for CE, active_side != -1 for PE
-        if new_spot > ref and int(st.get("active_side") or 0) != 1 and st["position"] != "CE":
+        if cur_spot <= ref and new_spot > ref and int(st.get("active_side") or 0) != 1:
             st["pending_side"] = "CE"
-        elif new_spot < ref and int(st.get("active_side") or 0) != -1 and st["position"] != "PE":
+        elif cur_spot >= ref and new_spot < ref and int(st.get("active_side") or 0) != -1:
             st["pending_side"] = "PE"
     except Exception as e:
         add_log(f"Engine safe catch: {e}")
@@ -1236,7 +1235,6 @@ def api_bt():
                         return round(float(row["open"] if use_open else row["close"]), 2)
                 return None
 
-            # 09:15 reference price (matches referencePrice on 09:15 candle close)
             if use_1st and cs:
                 ref_d, found915 = _extract_0915_close(cs, cs[0]["close"])
                 if found915:
@@ -1248,7 +1246,6 @@ def api_bt():
                 ref_d = round(float(cfg.get("ref_line") or cs[0]["close"]), 2)
                 start_i = 0
 
-            # Daily reset matching activeSide / position / dailyLocked in indicator
             pos = None
             active_side = 0
             pending = None
@@ -1263,6 +1260,7 @@ def api_bt():
             trade_list = []
             reason = "Close" if opt_real_d else "No Real Option 1m Candles"
             day_locked = False
+            prev_sp_c = cs[start_i - 1]["close"] if start_i > 0 else ref_d
 
             def _active_day_pnl():
                 return net_day if deduct_charges else gross_day
@@ -1384,11 +1382,13 @@ def api_bt():
                             reason = "MaxLoss"
                             break
 
-                # Signal only when direction changes (active_side != 1 for CE, active_side != -1 for PE)
-                if sp_c > ref_d and active_side != 1 and pos != "CE":
+                # Cross above ref_d -> CE flip (only if active_side != 1)
+                # Cross below ref_d -> PE flip (only if active_side != -1)
+                if prev_sp_c <= ref_d and sp_c > ref_d and active_side != 1:
                     pending = "CE"
-                elif sp_c < ref_d and active_side != -1 and pos != "PE":
+                elif prev_sp_c >= ref_d and sp_c < ref_d and active_side != -1:
                     pending = "PE"
+                prev_sp_c = sp_c
 
             if not day_locked and pos is not None and cs and opt_real_d:
                 last_c = cs[-1]
