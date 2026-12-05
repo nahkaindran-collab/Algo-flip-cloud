@@ -64,7 +64,7 @@
   .bt-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
   @media (max-width: 580px) { .bt-row { grid-template-columns: 1fr 1fr; } .bt-row button { grid-column: 1 / -1; } }
   .bt-summary { margin-top: 10px; padding: 11px 13px; border-radius: 11px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; }
-  .cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 8px; margin-bottom: 12px; }
   .cal-cell { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 11px; }
   .cal-cell.win { border-color: #16a34a; background: rgba(22,163,74,0.12); }
   .cal-cell.loss { border-color: #dc2626; background: rgba(220,38,38,0.12); }
@@ -83,7 +83,7 @@
   <div class="header">
     <div>
       <h1>FlipCore Algo Terminal</h1>
-      <p>Arm 09:00 &bull; Open 09:15 IST &bull; LIVE + PAPER + Real Historical Backtest</p>
+      <p id="hdr_sub">Arm 09:00 &bull; Open 09:15 IST &bull; Auto Session Strike &amp; Keys Rollover</p>
     </div>
     <div class="badges">
       <span id="b_mode" class="badge paper">PAPER</span>
@@ -163,7 +163,7 @@
     <div class="token-box">
       <div class="token-top">
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span style="font-size:12px; font-weight:800; color:#93c5fd;">UPSTOX API KEY, SECRET, ACCESS TOKEN &amp; OPTION KEYS</span>
+          <span style="font-size:12px; font-weight:800; color:#93c5fd;">UPSTOX API KEY, SECRET, ACCESS TOKEN &amp; AUTO OPTION KEYS</span>
           <span id="token_badge" class="v-badge">Unverified</span>
         </div>
         <div class="badges">
@@ -192,8 +192,8 @@
             <button type="button" class="eye-btn" onclick="toggleVis('upstox_access_token')" title="Show / Hide Token">👁️</button>
           </div>
         </div>
-        <div><label>CE Instrument Key</label><input id="ce_instrument_key" type="text" placeholder="Auto CE key"></div>
-        <div><label>PE Instrument Key</label><input id="pe_instrument_key" type="text" placeholder="Auto PE key"></div>
+        <div><label>CE Instrument Key (Auto)</label><input id="ce_instrument_key" type="text" placeholder="Auto CE key"></div>
+        <div><label>PE Instrument Key (Auto)</label><input id="pe_instrument_key" type="text" placeholder="Auto PE key"></div>
         <div style="grid-column: span 2;">
           <label>Redirect URL (for OAuth Login)</label>
           <input id="upstox_redirect_uri" type="text" value="https://127.0.0.1/callback">
@@ -213,7 +213,7 @@
   </div>
 
   <div class="panel">
-    <div class="panel-head"><h2>Backtest Engine (Real Historical Data Only &bull; Exact Custom Amounts &amp; Trail SL)</h2></div>
+    <div class="panel-head"><h2>Backtest Engine (Upstox 1m Real Historical Data &bull; Per-Day Auto Strike &amp; Keys)</h2></div>
     <div class="bt-row">
       <div><label>Trading Days</label><input id="bt_days" type="number" min="1" max="60" value="5"></div>
       <div><label>Daily Target (Rs., 0 = Off)</label><input id="bt_target" type="number" step="0.01" min="0" value="0" placeholder="Matches Target"></div>
@@ -225,7 +225,7 @@
         Use each day's 09:15 candle close as Reference Line &amp; enter at next candle OPEN
       </label>
     </div>
-    <div id="bt_summary" class="bt-summary">Save your configuration, then click RUN BACKTEST using real historical market candles.</div>
+    <div id="bt_summary" class="bt-summary">Save your configuration, then click RUN BACKTEST using real historical 1-minute candles.</div>
     <div id="bt_details" style="margin-top:10px; overflow-x:auto;"></div>
   </div>
 
@@ -242,6 +242,7 @@
 
 <script>
 let _init = false;
+let _lastSessDate = '';
 let _verifyTimer = null;
 let _lotMap = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
 
@@ -317,8 +318,10 @@ async function exchangeCode() {
   const d = await r.json();
   if (!d.ok) { toast(d.error || 'Token exchange failed'); return; }
   document.getElementById('upstox_access_token').value = d.access_token;
+  if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
+  if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
   setTokenBadge(d.token_status || 'VALID', d.user || '');
-  toast('Access Token received & verified ✓');
+  toast('Access Token & Auto Keys loaded ✓');
 }
 async function verifyToken(silent=false) {
   const tok = document.getElementById('upstox_access_token').value.trim();
@@ -343,9 +346,11 @@ async function verifyToken(silent=false) {
     _lotMap[idx] = Number(d.lot_size);
     updateLotQtyUI();
   }
+  if (d.prev_close !== undefined) document.getElementById('prev_close').value = d.prev_close;
+  if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
   if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
   if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  if (!silent) toast(d.valid ? 'Token verified ✓' : 'Token invalid ✕');
+  if (!silent) toast(d.valid ? 'Token verified & Auto Keys locked ✓' : 'Token invalid ✕');
 }
 function syncModeBadge() {
   const m = document.getElementById('mode').value;
@@ -457,7 +462,7 @@ async function ctrl(cmd) {
 async function runBt() {
   const tgt = parseFloat(document.getElementById('bt_target').value || document.getElementById('target_profit').value || '0');
   const ml = parseFloat(document.getElementById('max_loss').value || '0');
-  document.getElementById('bt_summary').innerHTML = 'Fetching real historical market candles &amp; running backtest with exact custom values...';
+  document.getElementById('bt_summary').innerHTML = 'Auto-resolving each day\'s strike &amp; fetching Upstox 1-minute real historical candles...';
   document.getElementById('bt_details').innerHTML = '';
   const r = await fetch('/api/backtest', {
     method: 'POST',
@@ -487,7 +492,7 @@ async function runBt() {
   const cal = (d.daily || []).map(row => {
     const cls = row.pnl > 0 ? 'win' : (row.pnl < 0 ? 'loss' : '');
     const pCls = row.pnl > 0 ? 'pos' : (row.pnl < 0 ? 'neg' : '');
-    return `<div class="cal-cell ${cls}"><div><b>${row.date}</b></div><div class="${pCls}" style="font-weight:800;margin-top:2px;">Rs.${row.pnl}</div><div style="color:#94a3b8;">${row.trades}T &bull; ${row.exit_reason}</div></div>`;
+    return `<div class="cal-cell ${cls}"><div><b>${row.date}</b></div><div class="${pCls}" style="font-weight:800;margin-top:2px;">Rs.${row.pnl}</div><div style="color:#93c5fd;">Strike ${row.strike_used || '-'}</div><div style="color:#94a3b8;">${row.trades}T &bull; ${row.exit_reason}</div></div>`;
   }).join('');
 
   const mRows = (d.monthly || []).map(m =>
@@ -496,13 +501,14 @@ async function runBt() {
 
   const dayCards = (d.daily || []).slice().reverse().map(row => {
     const pCls = row.pnl > 0 ? 'pos' : (row.pnl < 0 ? 'neg' : '');
+    const keyTag = row.ce_key ? ` | Keys: ${row.ce_key} / ${row.pe_key}` : '';
     const trs = (row.trade_details || []).length
       ? row.trade_details.map((tr, i) => {
           const tCls = tr.pnl >= 0 ? 'pos' : 'neg';
           return `<tr><td>${i+1}</td><td><b>${tr.strike}</b></td><td>${tr.entry_time} @ ${tr.entry_price}</td><td>${tr.exit_time} @ ${tr.exit_price} (SL ${tr.trail_sl ?? '-'})</td><td class="${tCls}">Rs.${tr.pnl}</td><td>${tr.reason}</td></tr>`;
         }).join('')
       : `<tr><td colspan="6" style="color:#94a3b8;">No closed trades</td></tr>`;
-    return `<div class="day-box"><div class="day-title"><span>${row.date} &bull; Ref: ${row.ref_used} &bull; ${row.exit_reason}</span><span class="${pCls}">Day P&amp;L: Rs.${row.pnl} (Cum: Rs.${row.cum_pnl})</span></div><table><thead><tr><th>#</th><th>Strike</th><th>Entry</th><th>Exit / Trail SL</th><th>P&amp;L</th><th>Exit Reason</th></tr></thead><tbody>${trs}</tbody></table></div>`;
+    return `<div class="day-box"><div class="day-title"><span>${row.date} &bull; PrevClose: ${row.prev_close_used ?? '-'} &rarr; Strike: <b>${row.strike_used ?? '-'}</b> &bull; 09:15 Ref: ${row.ref_used} (${row.opt_feed || ''}${keyTag})</span><span class="${pCls}">Day P&amp;L: Rs.${row.pnl} (Cum: Rs.${row.cum_pnl})</span></div><table><thead><tr><th>#</th><th>Strike</th><th>Entry</th><th>Exit / Trail SL</th><th>P&amp;L</th><th>Exit Reason</th></tr></thead><tbody>${trs}</tbody></table></div>`;
   }).join('');
 
   document.getElementById('bt_details').innerHTML = `
@@ -518,7 +524,8 @@ function renderState(st, cfg, lotSizes) {
   if (lotSizes) {
     _lotMap = Object.assign(_lotMap, lotSizes);
   }
-  if (cfg && !_init) {
+  const sessChanged = (st.active_session_date && st.active_session_date !== _lastSessDate);
+  if (cfg && (!_init || sessChanged)) {
     document.getElementById('mode').value = cfg.mode || 'PAPER';
     document.getElementById('index').value = cfg.index || 'NIFTY';
     document.getElementById('lots').value = cfg.lots || 1;
@@ -536,9 +543,22 @@ function renderState(st, cfg, lotSizes) {
     if (cfg.upstox_api_secret) document.getElementById('upstox_api_secret').value = cfg.upstox_api_secret;
     if (cfg.upstox_redirect_uri) document.getElementById('upstox_redirect_uri').value = cfg.upstox_redirect_uri;
     if (cfg.upstox_access_token) document.getElementById('upstox_access_token').value = cfg.upstox_access_token;
-    if (cfg.ce_instrument_key) document.getElementById('ce_instrument_key').value = cfg.ce_instrument_key;
-    if (cfg.pe_instrument_key) document.getElementById('pe_instrument_key').value = cfg.pe_instrument_key;
+    document.getElementById('ce_instrument_key').value = cfg.ce_instrument_key || '';
+    document.getElementById('pe_instrument_key').value = cfg.pe_instrument_key || '';
     _init = true;
+    _lastSessDate = st.active_session_date || _lastSessDate;
+  } else if (cfg) {
+    const ceEl = document.getElementById('ce_instrument_key');
+    const peEl = document.getElementById('pe_instrument_key');
+    if (document.activeElement !== ceEl && cfg.ce_instrument_key && !ceEl.value) {
+      ceEl.value = cfg.ce_instrument_key;
+    }
+    if (document.activeElement !== peEl && cfg.pe_instrument_key && !peEl.value) {
+      peEl.value = cfg.pe_instrument_key;
+    }
+  }
+  if (st.key_basis_note) {
+    document.getElementById('hdr_sub').innerText = st.key_basis_note;
   }
   if (cfg) {
     const idxNow = (cfg.index || 'NIFTY').toUpperCase();
