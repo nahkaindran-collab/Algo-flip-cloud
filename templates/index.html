@@ -1,737 +1,225 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ta">
 <head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FlipCore Algo Terminal</title>
-<style>
-  :root {
-    --bg: #060911; --surface: #0e1525; --surface2: #141e33; --border: #1e2d4a;
-    --text: #f8fafc; --muted: #94a3b8; --green: #16a34a; --green-bg: rgba(22,163,74,0.14);
-    --red: #dc2626; --red-bg: rgba(220,38,38,0.14); --blue: #2563eb;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 12px; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); }
-  .app { max-width: 1020px; margin: 0 auto; }
-  .header {
-    display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap;
-    background: linear-gradient(135deg, #0f172a, #172554); border: 1px solid #1d4ed8;
-    border-radius: 16px; padding: 14px 18px; margin-bottom: 12px;
-  }
-  .header h1 { margin: 0; font-size: 19px; letter-spacing: 0.2px; }
-  .header p { margin: 3px 0 0; font-size: 12px; color: #cbd5e1; }
-  .badges { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  .badge { padding: 5px 11px; border-radius: 999px; font-size: 11px; font-weight: 800; background: var(--surface2); border: 1px solid var(--border); }
-  .badge.live { background: var(--red-bg); border-color: #ef4444; color: #fca5a5; }
-  .badge.paper { background: rgba(37,99,235,0.18); border-color: #3b82f6; color: #93c5fd; }
-  .badge.running { background: var(--green-bg); border-color: #22c55e; color: #86efac; }
-  .badge.closed { background: rgba(148,163,184,0.14); border-color: #475569; color: #cbd5e1; }
-  .metrics { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 12px; }
-  @media (min-width: 820px) { .metrics { grid-template-columns: repeat(5, 1fr); } }
-  .metric { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 13px; }
-  .metric .k { font-size: 11px; color: var(--muted); text-transform: uppercase; font-weight: 700; }
-  .metric .v { font-size: 20px; font-weight: 800; margin-top: 5px; }
-  .metric .d { font-size: 11px; color: var(--muted); margin-top: 4px; }
-  .pos { color: #4ade80; }
-  .neg { color: #f87171; }
-  .panel { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 15px; margin-bottom: 12px; }
-  .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
-  .panel-head h2 { margin: 0; font-size: 15px; }
-  .actions { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-  button { border: none; border-radius: 10px; padding: 10px 12px; font-weight: 700; font-size: 13px; cursor: pointer; color: #fff; }
-  .btn-go { background: var(--green); }
-  .btn-halt { background: var(--red); }
-  .btn-clr { background: #334155; }
-  .btn-primary { background: var(--blue); width: 100%; margin-top: 12px; }
-  .btn-ghost { background: var(--surface2); border: 1px solid var(--border); padding: 7px 11px; font-size: 11px; border-radius: 9px; }
-  .grid-4 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
-  @media (min-width: 720px) { .grid-4 { grid-template-columns: repeat(4, 1fr); } }
-  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 4px; font-weight: 600; }
-  input, select { width: 100%; padding: 9px 11px; border-radius: 10px; border: 1px solid #283858; background: var(--bg); color: var(--text); font-size: 13px; }
-  input[readonly] { color: #93c5fd; background: #0a101d; }
-  .token-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .token-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
-  .token-wrap { position: relative; display: flex; align-items: center; }
-  .token-wrap input { padding-right: 44px; }
-  .eye-btn {
-    position: absolute; right: 6px; background: var(--surface2); border: 1px solid var(--border);
-    border-radius: 7px; padding: 5px 8px; font-size: 13px; line-height: 1;
-  }
-  .v-badge { padding: 4px 10px; border-radius: 999px; font-size: 11px; font-weight: 800; border: 1px solid #334155; background: var(--surface2); color: #cbd5e1; }
-  .v-badge.valid { background: var(--green-bg); border-color: #22c55e; color: #4ade80; }
-  .v-badge.invalid { background: var(--red-bg); border-color: #ef4444; color: #f87171; }
-  .auth-strip { margin-top: 10px; padding: 10px; border-radius: 11px; background: #090f1d; border: 1px dashed #283858; font-size: 12px; }
-  .bt-row { display: grid; grid-template-columns: 1fr 1fr auto; gap: 10px; align-items: end; }
-  @media (max-width: 580px) { .bt-row { grid-template-columns: 1fr 1fr; } .bt-row button { grid-column: 1 / -1; } }
-  .bt-summary { margin-top: 10px; padding: 11px 13px; border-radius: 11px; background: var(--bg); border: 1px solid var(--border); font-size: 13px; }
-  .cal { display: grid; grid-template-columns: repeat(auto-fill, minmax(126px, 1fr)); gap: 8px; margin-bottom: 12px; }
-  .cal-cell { background: var(--bg); border: 1px solid var(--border); border-radius: 10px; padding: 8px 10px; font-size: 11px; }
-  .cal-cell.win { border-color: #16a34a; background: rgba(22,163,74,0.12); }
-  .cal-cell.loss { border-color: #dc2626; background: rgba(220,38,38,0.12); }
-  .day-box { background: var(--bg); border: 1px solid var(--border); border-radius: 11px; padding: 10px; margin-bottom: 10px; }
-  .day-title { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 12px; font-weight: 700; margin-bottom: 6px; }
-  table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { padding: 6px; border-bottom: 1px solid #172238; text-align: left; }
-  th { color: var(--muted); }
-  .console { background: #05080f; border: 1px solid var(--border); border-radius: 11px; padding: 10px; max-height: 220px; overflow-y: auto; font-family: ui-monospace, monospace; font-size: 12px; }
-  .c-line { padding: 3px 0; border-bottom: 1px solid rgba(255,255,255,0.04); }
-  .toast { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); background: #1d4ed8; color: #fff; padding: 9px 16px; border-radius: 999px; font-size: 12px; font-weight: 700; display: none; z-index: 99; }
-</style>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Strategy Config, Dynamic Backtest & Broker Margin</title>
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 900px;
+      margin: 24px auto;
+      padding: 0 16px;
+      background: #f6f8fa;
+      color: #1f2328;
+    }
+    .card {
+      background: #fff;
+      border: 1px solid #d0d7de;
+      border-radius: 8px;
+      padding: 18px;
+      margin-bottom: 18px;
+    }
+    h2 { margin-top: 0; font-size: 18px; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 12px;
+    }
+    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+    input, select {
+      width: 100%;
+      padding: 8px;
+      border: 1px solid #c5ccd4;
+      border-radius: 6px;
+      box-sizing: border-box;
+    }
+    button {
+      margin-top: 12px;
+      margin-right: 8px;
+      padding: 9px 14px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    .btn-save { background: #1f883d; color: #fff; }
+    .btn-backtest { background: #0969da; color: #fff; }
+    .btn-margin { background: #6e40c9; color: #fff; }
+    .status {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 6px;
+      font-size: 14px;
+      display: none;
+    }
+    .ok { background: #dafbe1; color: #116329; display: block; }
+    .err { background: #ffebe9; color: #a40e26; display: block; }
+    pre {
+      background: #0d1117;
+      color: #e6edf3;
+      padding: 12px;
+      border-radius: 6px;
+      overflow-x: auto;
+      font-size: 13px;
+    }
+  </style>
 </head>
 <body>
-<div class="app">
-  <div class="header">
-    <div>
-      <h1>FlipCore Algo Terminal</h1>
-      <p id="hdr_sub">Upstox Only &bull; Up to 5 Years Backtest &bull; Nearest Expiry Option Keys</p>
-    </div>
-    <div class="badges">
-      <span id="b_mode" class="badge paper">PAPER</span>
-      <span id="b_mkt" class="badge closed">MARKET CLOSED</span>
-      <span id="b_run" class="badge">STOPPED</span>
-      <span id="b_src" class="badge">UPSTOX_ONLY</span>
-      <span id="b_lock" class="badge running" style="display:none;">LOCKED ✓</span>
-    </div>
-  </div>
 
-  <div class="metrics">
-    <div class="metric">
-      <div class="k">Day P&amp;L</div>
-      <div id="m_pnl" class="v pos">Rs.0.00</div>
-      <div id="m_pnl_sub" class="d">Tgt Rs.0 | SL Rs.0 | Trail 0pt</div>
-    </div>
-    <div class="metric">
-      <div class="k">Broker Margin</div>
-      <div id="m_margin" class="v">--</div>
-      <div id="m_margin_sub" class="d">Upstox Available Funds</div>
-    </div>
-    <div class="metric">
-      <div class="k">Active Position</div>
-      <div id="m_pos" class="v">NONE</div>
-      <div id="m_ent" class="d">09:15 Open &rarr; 1m Flip</div>
-    </div>
-    <div class="metric">
-      <div class="k">Index Spot</div>
-      <div id="m_spot" class="v">25598.25</div>
-      <div id="m_ref" class="d">09:15 Ref: 25598.25</div>
-    </div>
-    <div class="metric">
-      <div class="k">ATM Strike</div>
-      <div id="m_strike" class="v">25650</div>
-      <div id="m_prev" class="d">Prev Close: 25648.45</div>
-    </div>
-  </div>
-
-  <div class="panel">
-    <div class="panel-head">
-      <h2>Execution Controls (Market Hours Only; Backtest Anytime)</h2>
-      <div class="badges">
-        <button class="btn-ghost" onclick="syncNow()">SYNC MARKET</button>
-        <button class="btn-ghost" onclick="pullKeys()">NEAREST EXPIRY KEYS</button>
-        <button class="btn-ghost" onclick="setSensex()">SENSEX</button>
-      </div>
-    </div>
-    <div class="actions">
-      <button class="btn-go" onclick="ctrl('start')">START ALGO</button>
-      <button class="btn-halt" onclick="ctrl('stop')">STOP &amp; EXIT</button>
-      <button class="btn-clr" onclick="ctrl('reset')">RESET DAY</button>
-    </div>
-  </div>
-
-  <div class="panel">
-    <div class="panel-head">
-      <h2>Strategy &amp; Risk Parameters (Locked After Save Until Next Save)</h2>
-      <span id="qty_pill" class="badge paper">Lot Size: 65 &bull; Qty: 65</span>
-    </div>
-    <div class="grid-4">
-      <div><label>Mode</label><select id="mode" onchange="syncModeBadge()"><option value="PAPER">PAPER</option><option value="LIVE">LIVE (Upstox)</option></select></div>
+  <!-- 1. Strategy Configuration & Dynamic Backtest -->
+  <div class="card">
+    <h2>1. Strategy Configuration & Dynamic Backtest</h2>
+    <div class="grid">
       <div>
-        <label>Index</label>
-        <select id="index" onchange="onIndexChange()">
-          <option value="NIFTY">NIFTY</option>
-          <option value="BANKNIFTY">BANKNIFTY</option>
-          <option value="SENSEX">SENSEX</option>
+        <label>Symbol</label>
+        <input id="symbol" type="text" value="{{ config.get('symbol', 'NIFTY') }}" />
+      </div>
+      <div>
+        <label>Timeframe (செலக்ட் பண்ணது தான் Backtest ஆகும்)</label>
+        <select id="timeframe">
+          {% set current_tf = config.get('timeframe', '5m') %}
+          <option value="1m" {% if current_tf == '1m' %}selected{% endif %}>1m</option>
+          <option value="3m" {% if current_tf == '3m' %}selected{% endif %}>3m</option>
+          <option value="5m" {% if current_tf == '5m' %}selected{% endif %}>5m</option>
+          <option value="15m" {% if current_tf == '15m' %}selected{% endif %}>15m</option>
+          <option value="30m" {% if current_tf == '30m' %}selected{% endif %}>30m</option>
+          <option value="1h" {% if current_tf == '1h' %}selected{% endif %}>1h</option>
+          <option value="1d" {% if current_tf == '1d' %}selected{% endif %}>1d</option>
         </select>
       </div>
-      <div><label>Lots</label><input id="lots" type="number" min="1" step="1" value="1" oninput="updateLotQtyUI()"></div>
-      <div><label>Lot Size (Auto)</label><input id="lot_size_view" type="text" value="65" readonly></div>
-      <div><label>Prev Day Close</label><input id="prev_close" type="number" step="0.05" value="25648.45"></div>
-      <div><label>Reference Line (09:15 1m Close)</label><input id="ref_line" type="number" step="0.05" value="25598.25"></div>
-      <div><label>Overall Target (Rs., 0 = Off)</label><input id="target_profit" type="number" step="0.01" min="0" value="0" placeholder="e.g. 1000, 1250, 1270" onchange="syncBtTgt()"></div>
-      <div><label>Overall Max Loss (Rs., 0 = Off)</label><input id="max_loss" type="number" step="0.01" value="0" placeholder="e.g. -1270 or 1270"></div>
-      <div><label>Initial SL (0&ndash;1000 Pts)</label><input id="init_sl_pts" type="number" step="0.05" min="0" max="1000" value="0" placeholder="0 to 1000"></div>
-      <div><label>Trail SL Step (0&ndash;1000 Pts)</label><input id="trail_step_pts" type="number" step="0.05" min="0" max="1000" value="0" placeholder="Any pts 0-1000"></div>
-      <div><label>Arm Time (IST)</label><input id="arm_time" type="text" value="09:00"></div>
-      <div><label>Market Open (IST)</label><input id="open_time" type="text" value="09:15"></div>
-      <div><label>Auto Close (IST)</label><input id="close_time" type="text" value="15:25"></div>
-    </div>
-
-    <div class="token-box">
-      <div class="token-top">
-        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <span style="font-size:12px; font-weight:800; color:#93c5fd;">UPSTOX API KEY, SECRET, ACCESS TOKEN &amp; NEAREST EXPIRY KEYS</span>
-          <span id="token_badge" class="v-badge">Unverified</span>
-        </div>
-        <div class="badges">
-          <button class="btn-ghost" onclick="verifyToken()">VERIFY TOKEN ✓</button>
-          <button class="btn-ghost" onclick="getAuthUrl()">GET LOGIN URL</button>
-          <button class="btn-ghost" onclick="pullKeys()">FETCH CE/PE KEYS</button>
-        </div>
-      </div>
-
-      <div class="grid-4">
-        <div>
-          <label>Upstox API Key</label>
-          <input id="upstox_api_key" type="text" placeholder="Enter Upstox API Key">
-        </div>
-        <div>
-          <label>Upstox API Secret</label>
-          <div class="token-wrap">
-            <input id="upstox_api_secret" type="password" placeholder="Enter Upstox API Secret">
-            <button type="button" class="eye-btn" onclick="toggleVis('upstox_api_secret')" title="Show / Hide Secret">👁️</button>
-          </div>
-        </div>
-        <div style="grid-column: span 2;">
-          <label>Upstox Access Token</label>
-          <div class="token-wrap">
-            <input id="upstox_access_token" type="password" placeholder="Paste Upstox Bearer Access Token" oninput="onTokenInput()">
-            <button type="button" class="eye-btn" onclick="toggleVis('upstox_access_token')" title="Show / Hide Token">👁️</button>
-          </div>
-        </div>
-        <div><label>CE Instrument Key (Nearest Expiry)</label><input id="ce_instrument_key" type="text" placeholder="Auto CE key"></div>
-        <div><label>PE Instrument Key (Nearest Expiry)</label><input id="pe_instrument_key" type="text" placeholder="Auto PE key"></div>
-        <div style="grid-column: span 2;">
-          <label>Redirect URL (for OAuth Login)</label>
-          <input id="upstox_redirect_uri" type="text" value="https://127.0.0.1/callback">
-        </div>
-      </div>
-
-      <div class="auth-strip">
-        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
-          <input id="oauth_code" type="text" placeholder="Paste OAuth redirect ?code=... here (optional)" style="flex:1; min-width:200px; padding:7px 10px; font-size:12px;">
-          <button type="button" class="btn-ghost" onclick="exchangeCode()">EXCHANGE CODE &rarr; TOKEN</button>
-        </div>
-        <div id="auth_url_box" style="margin-top:6px; color:#94a3b8; word-break:break-all;"></div>
-      </div>
-    </div>
-
-    <button class="btn-primary" onclick="saveCfg()">SAVE &amp; APPLY CONFIGURATION</button>
-  </div>
-
-  <div class="panel">
-    <div class="panel-head"><h2>Backtest Engine (Upstox Only &bull; Up to 5 Years / 1825 Days &bull; Real 1m Option Entry/Exit)</h2></div>
-    <div class="bt-row">
       <div>
-        <label>Trading Days (Max 1825 = 5 Yrs)</label>
-        <input id="bt_days" type="number" min="1" max="1825" value="20">
+        <label>Capital (₹)</label>
+        <input id="capital" type="number" value="{{ config.get('capital', 100000) }}" />
       </div>
-      <div><label>Daily Target (Rs., 0 = Off)</label><input id="bt_target" type="number" step="0.01" min="0" value="0" placeholder="Matches Target"></div>
-      <button class="btn-primary" style="margin:0;" onclick="runBt()">RUN BACKTEST</button>
+      <div>
+        <label>Stop Loss (₹)</label>
+        <input id="stop_loss" type="number" value="{{ config.get('stop_loss', 0) }}" />
+      </div>
+      <div>
+        <label>Target (₹)</label>
+        <input id="target" type="number" value="{{ config.get('target', 0) }}" />
+      </div>
+      <div>
+        <label>From Date</label>
+        <input id="from_date" type="date" value="{{ config.get('from_date', '') }}" />
+      </div>
+      <div>
+        <label>To Date</label>
+        <input id="to_date" type="date" value="{{ config.get('to_date', '') }}" />
+      </div>
     </div>
-    <div style="margin-top:8px; display:flex; gap:10px; flex-wrap:wrap; align-items:center; font-size:12px;">
-      <button type="button" class="btn-ghost" onclick="setBtDays(20)">20 DAYS</button>
-      <button type="button" class="btn-ghost" onclick="setBtDays(100)">100 DAYS</button>
-      <button type="button" class="btn-ghost" onclick="setBtDays(250)">1 YR (250d)</button>
-      <button type="button" class="btn-ghost" onclick="setBtDays(750)">3 YRS (750d)</button>
-      <button type="button" class="btn-ghost" onclick="setBtDays(1250)">5 YRS (1250d)</button>
-      <label style="display:inline-flex; align-items:center; gap:7px; cursor:pointer; color:#e2e8f0; margin-left:4px;">
-        <input id="bt_day_1m_ref" type="checkbox" checked style="width:auto;">
-        Use each day's 09:15 candle close as Reference Line &amp; enter at next candle OPEN
-      </label>
-      <label style="display:inline-flex; align-items:center; gap:7px; cursor:pointer; color:#93c5fd; font-weight:700;">
-        <input id="bt_deduct_charges" type="checkbox" onchange="runBt()" style="width:auto;">
-        Deduct Upstox F&amp;O Brokerage &amp; STT Charges
-      </label>
-    </div>
-    <div id="bt_summary" class="bt-summary">Verify Upstox token, save configuration, and click RUN BACKTEST (up to 5 years).</div>
-    <div id="bt_metrics_grid" class="metrics" style="margin-top:10px; display:none;"></div>
-    <div id="bt_details" style="margin-top:10px; overflow-x:auto;"></div>
+
+    <button class="btn-save" onclick="saveConfiguration()">Save & Configuration</button>
+    <button class="btn-backtest" onclick="runBacktest()">Run Backtest</button>
+
+    <div id="btStatus" class="status"></div>
+    <pre id="btOutput">Backtest result இங்கே வரும்...</pre>
   </div>
 
-  <div class="panel">
-    <div class="panel-head">
-      <h2>Live Order &amp; Execution Console</h2>
-      <input id="log_q" type="text" placeholder="Search logs..." style="max-width:200px; padding:6px 10px; font-size:12px;">
+  <!-- 2. Broker Margin / Capital Fetch -->
+  <div class="card">
+    <h2>2. Broker Margin / Capital Fetch</h2>
+    <div class="grid">
+      <div>
+        <label>Broker Margin API URL</label>
+        <input id="broker_url" type="text" placeholder="https://api.broker.com/v2/user/margins" />
+      </div>
+      <div>
+        <label>Access Token</label>
+        <input id="access_token" type="password" placeholder="Enter broker access token" />
+      </div>
+      <div>
+        <label>Segment</label>
+        <select id="segment">
+          <option value="equity">equity</option>
+          <option value="commodity">commodity</option>
+        </select>
+      </div>
+      <div>
+        <label>Fallback / Manual Capital (₹)</label>
+        <input id="manual_capital" type="number" value="100000" />
+      </div>
     </div>
-    <div id="console" class="console"></div>
+
+    <button class="btn-margin" onclick="fetchMargin()">Fetch Broker Margin</button>
+    <div id="marginStatus" class="status"></div>
   </div>
-</div>
 
-<div id="toast" class="toast"></div>
-
-<script>
-const LOCK_STORAGE_KEY = 'flipcore_locked_cfg_v1';
-let _init = false;
-let _verifyTimer = null;
-let _lotMap = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
-
-function loadLockedLocal() {
-  try {
-    const raw = localStorage.getItem(LOCK_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : null;
-  } catch (e) {
-    return null;
-  }
-}
-
-function saveLockedLocal(obj) {
-  try {
-    localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify({ ...obj, locked: true }));
-  } catch (e) {}
-}
-
-function showLockBadge(isLocked) {
-  const el = document.getElementById('b_lock');
-  if (!el) return;
-  el.style.display = isLocked ? 'inline-block' : 'none';
-}
-
-function applyCfgToInputs(c) {
-  if (!c) return;
-  if (c.mode !== undefined) document.getElementById('mode').value = c.mode || 'PAPER';
-  if (c.index !== undefined) document.getElementById('index').value = c.index || 'NIFTY';
-  if (c.lots !== undefined) document.getElementById('lots').value = c.lots || 1;
-  if (c.prev_close !== undefined) document.getElementById('prev_close').value = c.prev_close;
-  if (c.ref_line !== undefined) document.getElementById('ref_line').value = c.ref_line;
-  if (c.target_profit !== undefined) document.getElementById('target_profit').value = c.target_profit;
-  if (c.max_loss !== undefined) document.getElementById('max_loss').value = c.max_loss;
-  if (c.init_sl_pts !== undefined) document.getElementById('init_sl_pts').value = c.init_sl_pts;
-  if (c.trail_step_pts !== undefined) document.getElementById('trail_step_pts').value = c.trail_step_pts;
-  if (c.arm_time !== undefined) document.getElementById('arm_time').value = c.arm_time || '09:00';
-  if (c.open_time !== undefined) document.getElementById('open_time').value = c.open_time || '09:15';
-  if (c.close_time !== undefined) document.getElementById('close_time').value = c.close_time || '15:25';
-  if (c.upstox_api_key !== undefined) document.getElementById('upstox_api_key').value = c.upstox_api_key || '';
-  if (c.upstox_api_secret !== undefined) document.getElementById('upstox_api_secret').value = c.upstox_api_secret || '';
-  if (c.upstox_access_token !== undefined) document.getElementById('upstox_access_token').value = c.upstox_access_token || '';
-  if (c.ce_instrument_key !== undefined) document.getElementById('ce_instrument_key').value = c.ce_instrument_key || '';
-  if (c.pe_instrument_key !== undefined) document.getElementById('pe_instrument_key').value = c.pe_instrument_key || '';
-  if (c.upstox_redirect_uri !== undefined) document.getElementById('upstox_redirect_uri').value = c.upstox_redirect_uri || 'https://127.0.0.1/callback';
-}
-
-function toast(msg) {
-  const el = document.getElementById('toast');
-  el.innerText = msg;
-  el.style.display = 'block';
-  clearTimeout(window._t);
-  window._t = setTimeout(() => { el.style.display = 'none'; }, 2600);
-}
-function setBtDays(n) {
-  document.getElementById('bt_days').value = String(n);
-}
-function syncBtTgt() {
-  document.getElementById('bt_target').value = document.getElementById('target_profit').value;
-}
-function updateLotQtyUI() {
-  const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
-  const lotSz = Number(_lotMap[idx] || 65);
-  const lots = Math.max(1, parseInt(document.getElementById('lots').value || '1', 10) || 1);
-  document.getElementById('lot_size_view').value = String(lotSz);
-  document.getElementById('qty_pill').innerText = `Lot Size: ${lotSz} • Qty: ${lots * lotSz}`;
-}
-function onIndexChange() {
-  updateLotQtyUI();
-}
-function setSensex() {
-  document.getElementById('index').value = 'SENSEX';
-  onIndexChange();
-}
-function toggleVis(id) {
-  const inp = document.getElementById(id);
-  inp.type = (inp.type === 'password') ? 'text' : 'password';
-}
-function setTokenBadge(status, user='') {
-  const b = document.getElementById('token_badge');
-  b.className = 'v-badge';
-  if (status === 'VALID') {
-    b.classList.add('valid');
-    b.innerText = '✓ Valid Token' + (user ? ` (${user})` : '');
-  } else if (status === 'INVALID') {
-    b.classList.add('invalid');
-    b.innerText = '✕ Invalid Token';
-  } else {
-    b.innerText = 'Unverified';
-  }
-}
-function onTokenInput() {
-  clearTimeout(_verifyTimer);
-  const val = document.getElementById('upstox_access_token').value.trim();
-  if (!val) {
-    setTokenBadge('EMPTY');
-    return;
-  }
-  _verifyTimer = setTimeout(() => { verifyToken(true); }, 700);
-}
-async function getAuthUrl() {
-  const r = await fetch('/api/upstox/auth-url', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      upstox_api_key: document.getElementById('upstox_api_key').value.trim(),
-      upstox_redirect_uri: document.getElementById('upstox_redirect_uri').value.trim()
-    })
-  });
-  const d = await r.json();
-  if (!d.ok) { toast(d.error || 'Enter API Key first'); return; }
-  document.getElementById('auth_url_box').innerHTML = `Login URL: <a href="${d.auth_url}" target="_blank" style="color:#60a5fa;">${d.auth_url}</a>`;
-  toast('Login URL generated');
-}
-async function exchangeCode() {
-  const r = await fetch('/api/upstox/exchange-code', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      code: document.getElementById('oauth_code').value.trim(),
-      upstox_api_key: document.getElementById('upstox_api_key').value.trim(),
-      upstox_api_secret: document.getElementById('upstox_api_secret').value.trim(),
-      upstox_redirect_uri: document.getElementById('upstox_redirect_uri').value.trim()
-    })
-  });
-  const d = await r.json();
-  if (!d.ok) { toast(d.error || 'Token exchange failed'); return; }
-  document.getElementById('upstox_access_token').value = d.access_token;
-  if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
-  if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  setTokenBadge(d.token_status || 'VALID', d.user || '');
-  toast('Access Token & Nearest Expiry Keys loaded ✓');
-}
-async function verifyToken(silent=false) {
-  const tok = document.getElementById('upstox_access_token').value.trim();
-  if (!tok) {
-    setTokenBadge('EMPTY');
-    if (!silent) toast('Enter Upstox Access Token first');
-    return;
-  }
-  const r = await fetch('/api/verify-token', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      upstox_api_key: document.getElementById('upstox_api_key').value.trim(),
-      upstox_api_secret: document.getElementById('upstox_api_secret').value.trim(),
-      upstox_access_token: tok
-    })
-  });
-  const d = await r.json();
-  setTokenBadge(d.status, d.user || '');
-  if (d.lot_size) {
-    const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
-    _lotMap[idx] = Number(d.lot_size);
-    updateLotQtyUI();
-  }
-  const hasLock = Boolean(loadLockedLocal());
-  if (!hasLock) {
-    if (d.prev_close !== undefined) document.getElementById('prev_close').value = d.prev_close;
-    if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
-  }
-  if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
-  if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  if (!silent) toast(d.valid ? 'Token verified & Nearest Expiry Keys locked ✓' : 'Token invalid ✕');
-}
-function syncModeBadge() {
-  const m = document.getElementById('mode').value;
-  const el = document.getElementById('b_mode');
-  el.className = 'badge ' + (m === 'LIVE' ? 'live' : 'paper');
-  el.innerText = m;
-}
-async function pullKeys() {
-  const r = await fetch('/api/resolve-keys', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      index: document.getElementById('index').value,
-      prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
-      upstox_access_token: document.getElementById('upstox_access_token').value.trim()
-    })
-  });
-  const d = await r.json();
-  if (d.lot_size) {
-    const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
-    _lotMap[idx] = Number(d.lot_size);
-    updateLotQtyUI();
-  }
-  if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
-  if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  toast(d.ok ? `Nearest Expiry (${d.expiry}) CE/PE Keys fetched ✓` : (d.error || 'Key fetch failed'));
-}
-async function syncNow() {
-  const r = await fetch('/api/sync-market', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      index: document.getElementById('index').value,
-      prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
-      upstox_access_token: document.getElementById('upstox_access_token').value.trim()
-    })
-  });
-  const d = await r.json();
-  if (d.lot_size) {
-    const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
-    _lotMap[idx] = Number(d.lot_size);
-    updateLotQtyUI();
-  }
-  const hasLock = Boolean(loadLockedLocal());
-  if (!hasLock) {
-    if (d.prev_close !== undefined) document.getElementById('prev_close').value = d.prev_close;
-    if (d.ref_line !== undefined) document.getElementById('ref_line').value = d.ref_line;
-  }
-  if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
-  if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  toast(`Synced (${d.source || 'UPSTOX'})`);
-}
-async function saveCfg() {
-  const payload = {
-    mode: document.getElementById('mode').value,
-    index: document.getElementById('index').value,
-    lots: Math.max(1, parseInt(document.getElementById('lots').value || '1', 10) || 1),
-    prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
-    ref_line: parseFloat(document.getElementById('ref_line').value || '25598.25'),
-    target_profit: parseFloat(document.getElementById('target_profit').value || '0') || 0,
-    max_loss: parseFloat(document.getElementById('max_loss').value || '0') || 0,
-    init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '0') || 0,
-    trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '0') || 0,
-    arm_time: document.getElementById('arm_time').value,
-    open_time: document.getElementById('open_time').value,
-    close_time: document.getElementById('close_time').value,
-    upstox_api_key: document.getElementById('upstox_api_key').value.trim(),
-    upstox_api_secret: document.getElementById('upstox_api_secret').value.trim(),
-    upstox_access_token: document.getElementById('upstox_access_token').value.trim(),
-    ce_instrument_key: document.getElementById('ce_instrument_key').value.trim(),
-    pe_instrument_key: document.getElementById('pe_instrument_key').value.trim(),
-    upstox_redirect_uri: document.getElementById('upstox_redirect_uri').value.trim(),
-    manual_locked: true
-  };
-  saveLockedLocal(payload);
-  showLockBadge(true);
-  syncBtTgt();
-
-  const r = await fetch('/api/config', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  const d = await r.json();
-  if (d.lot_size) {
-    const idx = (document.getElementById('index').value || 'NIFTY').toUpperCase();
-    _lotMap[idx] = Number(d.lot_size);
-    updateLotQtyUI();
-  }
-  if (d.ce_instrument_key) document.getElementById('ce_instrument_key').value = d.ce_instrument_key;
-  if (d.pe_instrument_key) document.getElementById('pe_instrument_key').value = d.pe_instrument_key;
-  setTokenBadge(d.token_status || 'UNVERIFIED');
-  toast('Configuration saved & locked ✓ (Won’t reset on refresh)');
-  poll();
-}
-async function ctrl(cmd) {
-  const r = await fetch('/api/control/' + cmd, { method: 'POST' });
-  const d = await r.json();
-  if (d.status === 'market_closed') {
-    toast('Market is closed. Backtest works anytime.');
-  } else {
-    toast('Command sent: ' + cmd.toUpperCase());
-  }
-  poll();
-}
-async function runBt() {
-  const days = Math.max(1, Math.min(1825, parseInt(document.getElementById('bt_days').value || '20', 10) || 20));
-  const btTgt = parseFloat(document.getElementById('bt_target').value || '0') || 0;
-  const use1st = document.getElementById('bt_day_1m_ref').checked;
-  const deductCharges = document.getElementById('bt_deduct_charges').checked;
-
-  const payload = {
-    index: document.getElementById('index').value,
-    lots: Math.max(1, parseInt(document.getElementById('lots').value || '1', 10) || 1),
-    prev_close: parseFloat(document.getElementById('prev_close').value || '25648.45'),
-    ref_line: parseFloat(document.getElementById('ref_line').value || '25598.25'),
-    target_profit: btTgt > 0 ? btTgt : (parseFloat(document.getElementById('target_profit').value || '0') || 0),
-    max_loss: parseFloat(document.getElementById('max_loss').value || '0') || 0,
-    init_sl_pts: parseFloat(document.getElementById('init_sl_pts').value || '0') || 0,
-    trail_step_pts: parseFloat(document.getElementById('trail_step_pts').value || '0') || 0,
-    days: days,
-    use_day_first_candle_ref: use1st,
-    deduct_charges: deductCharges
-  };
-
-  document.getElementById('bt_summary').innerHTML = 'Running backtest... please wait.';
-  const r = await fetch('/api/backtest', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(payload)
-  });
-  const d = await r.json();
-
-  if (!d.ok) {
-    document.getElementById('bt_summary').innerHTML = `<span class="neg">Error: ${d.error || 'Backtest failed'}</span>`;
-    document.getElementById('bt_metrics_grid').style.display = 'none';
-    document.getElementById('bt_details').innerHTML = '';
-    return;
-  }
-
-  const pnlVal = Number(d.overall_pnl || 0);
-  const pnlCls = pnlVal >= 0 ? 'pos' : 'neg';
-  const chargeNote = d.deduct_charges
-    ? ` | Charges Deducted: <b>Rs.${Number(d.total_charges || 0).toFixed(2)}</b> (Gross: Rs.${Number(d.gross_pnl || 0).toFixed(2)})`
-    : ` | Charges: <b>Off</b> (Gross P&amp;L)`;
-
-  document.getElementById('bt_summary').innerHTML = `
-    <div>
-      <b>Overall Profit / P&amp;L (${d.total_days} Days):</b>
-      <span class="${pnlCls}" style="font-size:17px; font-weight:800;">Rs.${pnlVal.toFixed(2)}</span>
-      <span style="color:#94a3b8; font-size:12px;">
-        | Win Days: <b class="pos">${d.win_days}</b> | Loss Days: <b class="neg">${d.loss_days}</b>
-        | Trades: <b>${d.total_trades || 0}</b>${chargeNote}
-      </span>
-    </div>
-    <div style="font-size:11px; color:#94a3b8; margin-top:4px;">Source: ${d.data_source || ''}</div>
-  `;
-
-  const mg = document.getElementById('bt_metrics_grid');
-  mg.style.display = 'grid';
-  mg.innerHTML = `
-    <div class="metric">
-      <div class="k">Overall P&amp;L</div>
-      <div class="v ${pnlCls}">Rs.${pnlVal.toFixed(2)}</div>
-      <div class="d">${d.deduct_charges ? 'Net After F&O Charges' : 'Before Charges'}</div>
-    </div>
-    <div class="metric">
-      <div class="k">Sharpe Ratio</div>
-      <div class="v">${Number(d.sharpe_ratio || 0).toFixed(2)}</div>
-      <div class="d">Return / Volatility</div>
-    </div>
-    <div class="metric">
-      <div class="k">Expectancy</div>
-      <div class="v ${Number(d.expectancy || 0) >= 0 ? 'pos' : 'neg'}">Rs.${Number(d.expectancy || 0).toFixed(2)}</div>
-      <div class="d">Avg P&amp;L per Trade</div>
-    </div>
-    <div class="metric">
-      <div class="k">Max Profit / Max Loss</div>
-      <div class="v pos" style="font-size:15px;">Rs.${Number(d.max_profit || 0).toFixed(2)}</div>
-      <div class="d neg">Max Loss: Rs.${Number(d.max_loss_metric || 0).toFixed(2)}</div>
-    </div>
-    <div class="metric">
-      <div class="k">Est. Avg Margin</div>
-      <div class="v">Rs.${Number(d.estimated_avg_margin || 0).toFixed(2)}</div>
-      <div class="d">Avg Entry Capital Used</div>
-    </div>
-  `;
-
-  const daily = d.daily || [];
-  let calHtml = '<div class="cal">';
-  for (const row of daily) {
-    const cls = row.pnl > 0 ? 'win' : (row.pnl < 0 ? 'loss' : '');
-    const rCls = row.pnl >= 0 ? 'pos' : 'neg';
-    calHtml += `<div class="cal-cell ${cls}"><b>${row.date}</b><br><span class="${rCls}">Rs.${Number(row.pnl).toFixed(2)}</span><br><span style="color:#94a3b8;">Trades: ${row.trades}</span></div>`;
-  }
-  calHtml += '</div>';
-
-  let dayHtml = '';
-  for (const row of daily) {
-    const rCls = row.pnl >= 0 ? 'pos' : 'neg';
-    let tRows = '';
-    for (const tr of (row.trade_details || [])) {
-      const tCls = Number(tr.pnl) >= 0 ? 'pos' : 'neg';
-      tRows += `<tr>
-        <td>${tr.strike}</td>
-        <td>${tr.entry_time} @ ${tr.entry_price}</td>
-        <td>${tr.exit_time} @ ${tr.exit_price}</td>
-        <td>${tr.trail_sl}</td>
-        <td class="${tCls}">Rs.${Number(tr.pnl).toFixed(2)}</td>
-        <td>${tr.reason}</td>
-      </tr>`;
+  <script>
+    function showBox(el, ok, msg) {
+      el.className = "status " + (ok ? "ok" : "err");
+      el.textContent = msg;
     }
-    dayHtml += `<div class="day-box">
-      <div class="day-title">
-        <span>${row.date} &bull; Strike ${row.strike_used} &bull; Ref ${row.ref_used}</span>
-        <span class="${rCls}">Day P&amp;L: Rs.${Number(row.pnl).toFixed(2)} (Cum: Rs.${Number(row.cum_pnl).toFixed(2)})</span>
-      </div>
-      ${tRows ? `<table><thead><tr><th>Strike</th><th>Entry</th><th>Exit</th><th>Trail SL</th><th>P&amp;L</th><th>Reason</th></tr></thead><tbody>${tRows}</tbody></table>` : `<div style="font-size:11px; color:#94a3b8;">${row.exit_reason || 'No trades'}</div>`}
-    </div>`;
-  }
 
-  document.getElementById('bt_details').innerHTML = calHtml + dayHtml;
-}
+    function getFormConfig() {
+      return {
+        strategy_id: "default",
+        symbol: document.getElementById("symbol").value,
+        timeframe: document.getElementById("timeframe").value,
+        capital: document.getElementById("capital").value,
+        stop_loss: document.getElementById("stop_loss").value,
+        target: document.getElementById("target").value,
+        from_date: document.getElementById("from_date").value,
+        to_date: document.getElementById("to_date").value,
+      };
+    }
 
-async function poll() {
-  try {
-    const r = await fetch('/api/status');
-    const data = await r.json();
-    const c = data.config || {};
-    const s = data.state || {};
-    if (data.lot_sizes) _lotMap = data.lot_sizes;
+    async function saveConfiguration() {
+      const box = document.getElementById("btStatus");
+      const res = await fetch("/api/save-config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(getFormConfig()),
+      });
+      const data = await res.json();
+      showBox(box, data.success, data.message || "Error");
+    }
 
-    const lockedLocal = loadLockedLocal();
-    const isLocked = Boolean(lockedLocal && lockedLocal.locked) || Boolean(c.manual_locked);
-    showLockBadge(isLocked);
+    async function runBacktest() {
+      const box = document.getElementById("btStatus");
+      const out = document.getElementById("btOutput");
+      const res = await fetch("/api/run-backtest", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(getFormConfig()),
+      });
+      const data = await res.json();
+      if (!data.success) {
+        showBox(box, false, data.message);
+        return;
+      }
+      showBox(box, true, `Backtest completed with Timeframe: ${data.applied_timeframe}`);
+      out.textContent = JSON.stringify(data.result, null, 2);
+    }
 
-    if (!_init) {
-      _init = true;
-      if (isLocked && lockedLocal) {
-        applyCfgToInputs(lockedLocal);
+    async function fetchMargin() {
+      const box = document.getElementById("marginStatus");
+      const payload = {
+        broker_url: document.getElementById("broker_url").value,
+        access_token: document.getElementById("access_token").value,
+        segment: document.getElementById("segment").value,
+        manual_capital: document.getElementById("manual_capital").value,
+      };
+
+      const res = await fetch("/api/get-margin", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+
+      if (data.success) {
+        document.getElementById("capital").value = data.margin;
+        showBox(box, true, `Broker Margin fetched: ₹${data.margin} (Capital box updated)`);
       } else {
-        applyCfgToInputs(c);
-      }
-      syncBtTgt();
-    } else {
-      // Never overwrite user inputs once locked
-      if (!isLocked) {
-        if (c.ce_instrument_key && !document.getElementById('ce_instrument_key').value) {
-          document.getElementById('ce_instrument_key').value = c.ce_instrument_key;
-        }
-        if (c.pe_instrument_key && !document.getElementById('pe_instrument_key').value) {
-          document.getElementById('pe_instrument_key').value = c.pe_instrument_key;
-        }
+        showBox(
+          box,
+          false,
+          `Error: ${data.error} | Fallback Capital: ₹${data.margin}`
+        );
       }
     }
-
-    updateLotQtyUI();
-    syncModeBadge();
-    setTokenBadge(s.token_status || 'UNVERIFIED', s.token_user || '');
-
-    const mkt = s.market_status || 'CLOSED';
-    const bm = document.getElementById('b_mkt');
-    bm.className = 'badge ' + (mkt === 'OPEN' ? 'running' : 'closed');
-    bm.innerText = 'MARKET ' + mkt;
-
-    const br = document.getElementById('b_run');
-    br.className = 'badge ' + (s.running ? 'running' : '');
-    br.innerText = s.running ? 'RUNNING' : 'STOPPED';
-
-    document.getElementById('b_src').innerText = s.data_source || 'UPSTOX_ONLY';
-
-    const dispTgt = isLocked && lockedLocal ? (lockedLocal.target_profit ?? c.target_profit ?? 0) : (c.target_profit ?? 0);
-    const dispMl = isLocked && lockedLocal ? (lockedLocal.max_loss ?? c.max_loss ?? 0) : (c.max_loss ?? 0);
-    const dispTrail = isLocked && lockedLocal ? (lockedLocal.trail_step_pts ?? c.trail_step_pts ?? 0) : (c.trail_step_pts ?? 0);
-    const dispRef = isLocked && lockedLocal ? (lockedLocal.ref_line ?? c.ref_line ?? 0) : (c.ref_line ?? 0);
-    const dispPrev = isLocked && lockedLocal ? (lockedLocal.prev_close ?? c.prev_close ?? 0) : (c.prev_close ?? 0);
-
-    const pnl = Number(s.total_pnl || 0);
-    const mp = document.getElementById('m_pnl');
-    mp.className = 'v ' + (pnl >= 0 ? 'pos' : 'neg');
-    mp.innerText = `Rs.${pnl.toFixed(2)}`;
-    document.getElementById('m_pnl_sub').innerText = `Tgt Rs.${dispTgt} | SL Rs.${dispMl} | Trail ${dispTrail}pt`;
-
-    const mgEl = document.getElementById('m_margin');
-    if (s.broker_margin !== null && s.broker_margin !== undefined) {
-      mgEl.innerText = `Rs.${Number(s.broker_margin).toFixed(2)}`;
-      document.getElementById('m_margin_sub').innerText = `Status: ${s.broker_margin_status || 'LIVE'}`;
-    } else {
-      mgEl.innerText = '--';
-      document.getElementById('m_margin_sub').innerText = `Status: ${s.broker_margin_status || 'NOT_LOADED'}`;
-    }
-
-    document.getElementById('m_pos').innerText = s.position || 'NONE';
-    document.getElementById('m_ent').innerText = s.position ? `Entry @ ${Number(s.entry_price || 0).toFixed(2)}` : '09:15 Open → 1m Flip';
-    document.getElementById('m_spot').innerText = Number(s.index_ltp || 0).toFixed(2);
-    document.getElementById('m_ref').innerText = `09:15 Ref: ${Number(dispRef).toFixed(2)}`;
-    document.getElementById('m_strike').innerText = s.fixed_strike || '--';
-    document.getElementById('m_prev').innerText = `Prev Close: ${Number(dispPrev).toFixed(2)}`;
-
-    const q = (document.getElementById('log_q').value || '').toLowerCase();
-    const logs = (s.logs || []).filter(x => !q || x.toLowerCase().includes(q));
-    document.getElementById('console').innerHTML = logs.map(x => `<div class="c-line">${x}</div>`).join('');
-  } catch (e) {}
-}
-
-poll();
-setInterval(poll, 3000);
-</script>
+  </script>
 </body>
 </html>
