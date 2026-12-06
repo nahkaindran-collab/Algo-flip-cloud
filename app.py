@@ -226,10 +226,10 @@ def _extract_margin_from_payload(data):
     if not isinstance(data, dict):
         return None
     avail_vals = []
-    for seg_key in ("equity", "commodity", "derivatives"):
+    for seg_key in ("equity", "commodity", "derivatives", "fno"):
         seg_d = data.get(seg_key)
         if isinstance(seg_d, dict):
-            for fld in ("available_margin", "net", "opening_balance", "payin_amount"):
+            for fld in ("available_margin", "net", "opening_balance", "payin_amount", "collateral"):
                 v = seg_d.get(fld)
                 if v is not None:
                     try:
@@ -239,7 +239,7 @@ def _extract_margin_from_payload(data):
                         pass
     if avail_vals:
         return round(sum(avail_vals), 2)
-    for fld in ("available_margin", "net", "opening_balance"):
+    for fld in ("available_margin", "net", "opening_balance", "payin_amount"):
         if data.get(fld) is not None:
             try:
                 return round(float(data.get(fld)), 2)
@@ -257,7 +257,7 @@ def fetch_broker_margin(token=None, force=False):
         st["broker_margin_status"] = "NO_TOKEN"
         return st.get("broker_margin")
     now_t = time.time()
-    if not force and (now_t - _last_margin_ts) < 30.0 and st.get("broker_margin") is not None:
+    if not force and (now_t - _last_margin_ts) < 20.0 and st.get("broker_margin") is not None:
         return st["broker_margin"]
     _last_margin_ts = now_t
 
@@ -274,7 +274,7 @@ def fetch_broker_margin(token=None, force=False):
                 return m_val
         if st.get("broker_margin") is None:
             st["broker_margin"] = 0.0
-        st["broker_margin_status"] = "AVAILABLE" if r.status_code == 200 else f"SYNC_{r.status_code}"
+        st["broker_margin_status"] = "LIVE" if r.status_code == 200 else f"HTTP_{r.status_code}"
     except Exception:
         if st.get("broker_margin") is None:
             st["broker_margin"] = 0.0
@@ -541,7 +541,7 @@ def _resample_candles(candles, tf_min):
     if tf <= 1 or not candles:
         return list(candles or [])
 
-    session_start_m = 9 * 60 + 15  # 09:15 IST
+    session_start_m = 9 * 60 + 15
     grouped = []
     cur_bucket = None
     cur_group = []
@@ -698,7 +698,7 @@ def sync_ref(idx, session_date_str=None):
         src = "UPSTOX_API" if cfg.get("upstox_access_token") else "UPSTOX_NO_TOKEN"
 
         if cfg.get("upstox_access_token"):
-            fetch_broker_margin(cfg.get("upstox_access_token"), force=False)
+            fetch_broker_margin(cfg.get("upstox_access_token"), force=True)
 
         try:
             idx_key = UPSTOX_IDX_KEYS.get(idx, "")
@@ -1323,7 +1323,6 @@ def api_bt():
                         return round(float(row["open"] if use_open else row["close"]), 2)
                 return None
 
-            # First candle close of selected timeframe = reference line
             if use_1st and cs:
                 ref_d, _ = _extract_first_candle_close(cs, cs[0]["close"])
                 start_i = 1
@@ -1343,6 +1342,7 @@ def api_bt():
             net_day = 0.0
             trades = 0
             trade_list = []
+            signals_d = []
             reason = "Intraday Exit Time" if opt_real_d else "No Real Option Candles"
             day_locked = False
 
@@ -1406,6 +1406,7 @@ def api_bt():
                             trail_sl = compute_trail_sl(ent, peak_px, 0.0, init_sl_pts, trail_step_pts)
                             entry_time = tm_s
                             trades += 1
+                            signals_d.append({"time": tm_s, "side": side, "price": c["open"]})
 
                 if day_locked:
                     break
@@ -1507,6 +1508,8 @@ def api_bt():
                 "cum_pnl": overall_disp,
                 "trades": trades,
                 "trade_details": trade_list,
+                "candles": cs,
+                "signals": signals_d,
                 "status": "PROFIT" if dpnl_disp > 0 else ("LOSS" if dpnl_disp < 0 else "FLAT"),
                 "exit_reason": reason,
             })
