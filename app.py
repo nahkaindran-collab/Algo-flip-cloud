@@ -536,6 +536,45 @@ def _parse_upstox_candles(raw_candles):
     return out
 
 
+def _resample_candles(candles, tf_min):
+    tf = max(1, int(tf_min or 1))
+    if tf <= 1 or not candles:
+        return list(candles or [])
+
+    session_start_m = 9 * 60 + 15  # 09:15 IST
+    grouped = []
+    cur_bucket = None
+    cur_group = []
+
+    for c in candles:
+        tm_m = hhmm_to_min(c.get("time"), session_start_m)
+        bucket = (tm_m - session_start_m) // tf if tm_m >= session_start_m else (tm_m // tf)
+        if bucket != cur_bucket and cur_group:
+            grouped.append({
+                "date": cur_group[0]["date"],
+                "time": cur_group[0]["time"],
+                "open": round(float(cur_group[0]["open"]), 2),
+                "high": round(max(float(x.get("high", x["close"])) for x in cur_group), 2),
+                "low": round(min(float(x.get("low", x["close"])) for x in cur_group), 2),
+                "close": round(float(cur_group[-1]["close"]), 2),
+            })
+            cur_group = []
+        cur_bucket = bucket
+        cur_group.append(c)
+
+    if cur_group:
+        grouped.append({
+            "date": cur_group[0]["date"],
+            "time": cur_group[0]["time"],
+            "open": round(float(cur_group[0]["open"]), 2),
+            "high": round(max(float(x.get("high", x["close"])) for x in cur_group), 2),
+            "low": round(min(float(x.get("low", x["close"])) for x in cur_group), 2),
+            "close": round(float(cur_group[-1]["close"]), 2),
+        })
+
+    return grouped
+
+
 def _fetch_upstox_range_chunk(enc_key, interval_path, from_s, to_s, headers):
     urls = [
         f"https://api.upstox.com/v2/historical-candle/{enc_key}/{interval_path}/{to_s}/{from_s}",
@@ -620,11 +659,7 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
     return result
 
 
-def _extract_0915_close(cs, fallback_ref):
-    for x in cs:
-        tm = str(x.get("time") or "").strip()
-        if tm in ("09:15", "9:15") and x.get("close") is not None:
-            return round(float(x["close"]), 2), True
+def _extract_first_candle_close(cs, fallback_ref):
     if cs and cs[0].get("close") is not None:
         return round(float(cs[0]["close"]), 2), True
     return round(float(fallback_ref), 2), False
@@ -654,6 +689,7 @@ def sync_ref(idx, session_date_str=None):
     try:
         idx = norm_idx(idx)
         sess_s = session_date_str or effective_trading_session_date()
+        tf_min = max(1, int(cfg.get("timeframe_min") or 1))
         cfg["lot_size"] = get_lot_size(idx)
         pc = None
         pc_date = ""
@@ -672,10 +708,10 @@ def sync_ref(idx, session_date_str=None):
                     avail_dates = sorted({x["date"] for x in u_1m})
                     target_d = sess_s if sess_s in avail_dates else avail_dates[-1]
                     actual_date_used = target_d
-                    tm1 = [x for x in u_1m if x["date"] == target_d]
+                    tm1 = _resample_candles([x for x in u_1m if x["date"] == target_d], tf_min)
                     if tm1:
-                        c915, found915 = _extract_0915_close(tm1, tm1[0]["close"])
-                        ref_v = c915 if found915 else round(float(tm1[0]["close"]), 2)
+                        c1, found1 = _extract_first_candle_close(tm1, tm1[0]["close"])
+                        ref_v = c1 if found1 else round(float(tm1[0]["close"]), 2)
                     src = "UPSTOX_API"
 
                 u_1d = fetch_upstox_historical(idx_key, unit="days", days=20)
@@ -695,7 +731,7 @@ def sync_ref(idx, session_date_str=None):
         st["data_source"] = src
         st["active_session_date"] = actual_date_used
         st["key_basis_note"] = (
-            f"Date {actual_date_used} | Ref {cfg['ref_line']:.2f} | "
+            f"Date {actual_date_used} | {tf_min}m 1st Candle Close Ref {cfg['ref_line']:.2f} | "
             f"PrevClose ({pc_date or 'Prior'}) {cfg['prev_close']:.2f} -> Strike {st['fixed_strike']}"
         )
 
@@ -706,7 +742,7 @@ def sync_ref(idx, session_date_str=None):
         except Exception as e:
             add_log(f"Key auto-pull note: {e}")
 
-        add_log(f"{idx} Sync [{actual_date_used} / {src}] -> Lot={cfg['lot_size']} | PrevClose={cfg['prev_close']:.2f} | Ref={cfg['ref_line']:.2f} | Strike={st['fixed_strike']}")
+        add_log(f"{idx} Sync [{actual_date_used} / {tf_min}m] -> Lot={cfg['lot_size']} | Ref={cfg['ref_line']:.2f} | Strike={st['fixed_strike']}")
         return {
             "prev_close": round(float(cfg["prev_close"]), 2),
             "ref_line": round(float(cfg["ref_line"]), 2),
@@ -768,7 +804,6 @@ def step_engine_if_due():
         init_sl_pts = abs(float(cfg.get("init_sl_pts") or 0.0))
         trail_step_pts = abs(float(cfg.get("trail_step_pts") or 0.0))
 
-        # Execute pending flip / entry at next tick open
         if st["pending_side"]:
             side = st["pending_side"]
             st["pending_side"] = None
@@ -787,7 +822,6 @@ def step_engine_if_due():
             st["current_option_ltp"] = opt_p
             st["trail_sl_price"] = compute_trail_sl(opt_p, opt_p, 0.0, init_sl_pts, trail_step_pts)
 
-        # Optional Trail SL if set (> 0)
         if st["position"] in ("CE", "PE") and (init_sl_pts > 0 or trail_step_pts > 0):
             cur_px = ce_p if st["position"] == "CE" else pe_p
             if cur_px > float(st.get("peak_price") or 0.0):
@@ -818,7 +852,6 @@ def step_engine_if_due():
 
         st["total_pnl"] = round(st["realized_pnl"] + st["unrealized_pnl"], 2)
 
-        # Close day if optional target or max_loss is configured and hit
         tgt = abs(float(cfg.get("target_profit") or 0.0))
         ml = -abs(float(cfg.get("max_loss") or 0.0))
         if tgt > 0 and st["total_pnl"] >= tgt:
@@ -830,7 +863,6 @@ def step_engine_if_due():
             st["running"] = False
             st["stopped_for_day"] = True
             st["stop_reason"] = "TARGET_HIT_DAY_CLOSED"
-            add_log(f"Target Hit ({st['total_pnl']:.2f} >= {tgt:.2f}) -> Day Closed")
             return
         if ml < 0 and st["total_pnl"] <= ml:
             if st["position"] in ("CE", "PE"):
@@ -841,10 +873,8 @@ def step_engine_if_due():
             st["running"] = False
             st["stopped_for_day"] = True
             st["stop_reason"] = "MAX_LOSS_HIT_DAY_CLOSED"
-            add_log(f"Max Loss Hit ({st['total_pnl']:.2f} <= {ml:.2f}) -> Day Closed")
             return
 
-        # Close above ref -> CE; close below ref -> PE (only when side changes)
         if new_spot > ref and int(st.get("active_side") or 0) != 1:
             st["pending_side"] = "CE"
         elif new_spot < ref and int(st.get("active_side") or 0) != -1:
@@ -1003,6 +1033,7 @@ def api_cfg():
             cfg[k] = b[k]
     cfg["manual_locked"] = True
     cfg["index"] = norm_idx(cfg["index"])
+    cfg["timeframe_min"] = max(1, min(int(cfg.get("timeframe_min") or 1), 60))
     cfg["lots"] = max(1, int(cfg.get("lots") or 1))
     cfg["lot_size"] = get_lot_size(cfg["index"])
     cfg["prev_close"] = round(float(cfg.get("prev_close") or 25648.45), 2)
@@ -1019,7 +1050,7 @@ def api_cfg():
         validate_upstox_token(cfg["upstox_access_token"])
     if cfg["index"] != old_idx or not cfg.get("ce_instrument_key") or not cfg.get("pe_instrument_key"):
         sync_ref(cfg["index"])
-    add_log(f"Saved & Locked Config -> {cfg['mode']} {cfg['index']} Lots={cfg['lots']}x{cfg['lot_size']} Strike={st['fixed_strike']} Ref={cfg['ref_line']:.2f}")
+    add_log(f"Saved Config -> {cfg['mode']} {cfg['index']} TF={cfg['timeframe_min']}m Lots={cfg['lots']}x{cfg['lot_size']} Ref={cfg['ref_line']:.2f}")
     return jsonify({
         "status": "ok",
         "config": cfg,
@@ -1046,7 +1077,6 @@ def api_ctrl(cmd):
         st["running"] = True
         step_engine_if_due()
     elif cmd == "stop":
-        # Manual close exits position and locks/stops the day
         if st["position"] in ("CE", "PE"):
             place_upstox_order(st["position"], "SELL", qty)
             st["realized_pnl"] = st["total_pnl"]
@@ -1098,6 +1128,8 @@ def api_bt():
         b = request.get_json(force=True) or {}
         if "index" in b and b.get("index"):
             cfg["index"] = norm_idx(b.get("index"))
+        if "timeframe_min" in b and b.get("timeframe_min") is not None:
+            cfg["timeframe_min"] = max(1, min(int(b.get("timeframe_min")), 60))
         if "lots" in b and b.get("lots") is not None:
             cfg["lots"] = max(1, int(b.get("lots")))
         if "prev_close" in b and b.get("prev_close") is not None:
@@ -1115,6 +1147,7 @@ def api_bt():
         if "trail_step_pts" in b and b.get("trail_step_pts") is not None:
             cfg["trail_step_pts"] = round(abs(float(b.get("trail_step_pts"))), 2)
 
+        tf_min = max(1, min(int(cfg.get("timeframe_min") or 1), 60))
         deduct_charges = bool(b.get("deduct_charges", b.get("include_charges", False)))
         idx = norm_idx(cfg["index"])
         exch_code = "BSE" if idx == "SENSEX" else "NSE"
@@ -1134,17 +1167,17 @@ def api_bt():
         tok = (cfg.get("upstox_access_token") or "").strip()
         idx_key = UPSTOX_IDX_KEYS.get(idx, "")
 
-        by_day = {}
+        by_day_1m = {}
         daily_close_map = {}
-        src = "UPSTOX_1M_FAST"
+        src = f"UPSTOX_{tf_min}M"
         errors = []
 
         if _csv_custom_candles:
-            src = "IMPORTED_CSV_1M"
+            src = f"CSV_{tf_min}M"
             for c in _csv_custom_candles:
-                by_day.setdefault(c["date"], []).append(c)
+                by_day_1m.setdefault(c["date"], []).append(c)
 
-        if not by_day:
+        if not by_day_1m:
             if not tok or not idx_key:
                 return jsonify({
                     "ok": False,
@@ -1162,7 +1195,7 @@ def api_bt():
             try:
                 u_c = fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=days, token=tok)
                 for c in u_c:
-                    by_day.setdefault(c["date"], []).append(c)
+                    by_day_1m.setdefault(c["date"], []).append(c)
             except Exception as e:
                 errors.append(f"Upstox 1m index: {e}")
 
@@ -1173,7 +1206,7 @@ def api_bt():
             except Exception as e:
                 errors.append(f"Upstox 1d index: {e}")
 
-        if not by_day:
+        if not by_day_1m:
             err_msg = " ; ".join(errors) if errors else "Upstox returned 0 historical candles for this date/token."
             return jsonify({
                 "ok": False,
@@ -1189,10 +1222,10 @@ def api_bt():
                 "monthly": [], "daily": [],
             })
 
-        all_sorted_days = sorted(by_day.keys())
+        all_sorted_days = sorted(by_day_1m.keys())
         for d_key in all_sorted_days:
-            if d_key not in daily_close_map and by_day[d_key]:
-                daily_close_map[d_key] = round(float(by_day[d_key][-1]["close"]), 2)
+            if d_key not in daily_close_map and by_day_1m[d_key]:
+                daily_close_map[d_key] = round(float(by_day_1m[d_key][-1]["close"]), 2)
 
         sel_days = all_sorted_days[-min(days, len(all_sorted_days)):]
         if tok:
@@ -1239,9 +1272,9 @@ def api_bt():
                     ok_key = futs[fut]
                     try:
                         c_rows = fut.result()
-                        opt_candles_map[ok_key] = {f"{x['date']} {x['time']}": x for x in c_rows}
+                        opt_candles_map[ok_key] = c_rows
                     except Exception:
-                        opt_candles_map[ok_key] = {}
+                        opt_candles_map[ok_key] = []
 
         daily, monthly_d, all_trades_flat = [], {}, []
         gross_overall, net_overall, total_charges_all, w_days, l_days = 0.0, 0.0, 0.0, 0, 0
@@ -1271,10 +1304,13 @@ def api_bt():
             return gross_p, chg_p, net_p
 
         for ds, day_prev_close, strike_val in day_strikes:
-            cs = by_day[ds]
+            raw_1m_d = by_day_1m[ds]
+            cs = _resample_candles(raw_1m_d, tf_min)
             ce_k_used, pe_k_used, exp_used = day_key_meta.get(ds, ("", "", ""))
-            ce_map_d = opt_candles_map.get(ce_k_used, {})
-            pe_map_d = opt_candles_map.get(pe_k_used, {})
+            ce_rows_d = _resample_candles([x for x in opt_candles_map.get(ce_k_used, []) if x["date"] == ds], tf_min)
+            pe_rows_d = _resample_candles([x for x in opt_candles_map.get(pe_k_used, []) if x["date"] == ds], tf_min)
+            ce_map_d = {f"{x['date']} {x['time']}": x for x in ce_rows_d}
+            pe_map_d = {f"{x['date']} {x['time']}": x for x in pe_rows_d}
             opt_real_d = bool(ce_map_d and pe_map_d)
             if opt_real_d:
                 real_opt_days += 1
@@ -1287,17 +1323,10 @@ def api_bt():
                         return round(float(row["open"] if use_open else row["close"]), 2)
                 return None
 
-            # First candle close = reference line
+            # First candle close of selected timeframe = reference line
             if use_1st and cs:
-                ref_d, found915 = _extract_0915_close(cs, cs[0]["close"])
-                if found915:
-                    idx915 = next(
-                        (i for i, x in enumerate(cs) if str(x.get("time") or "").strip() in ("09:15", "9:15")),
-                        0,
-                    )
-                    start_i = idx915 + 1
-                else:
-                    start_i = 1
+                ref_d, _ = _extract_first_candle_close(cs, cs[0]["close"])
+                start_i = 1
             else:
                 ref_d = round(float(cfg.get("ref_line") or cs[0]["close"]), 2)
                 start_i = 0
@@ -1314,7 +1343,7 @@ def api_bt():
             net_day = 0.0
             trades = 0
             trade_list = []
-            reason = "Intraday Exit Time" if opt_real_d else "No Real Option 1m Candles"
+            reason = "Intraday Exit Time" if opt_real_d else "No Real Option Candles"
             day_locked = False
 
             def _active_day_pnl():
@@ -1327,7 +1356,6 @@ def api_bt():
                 sp_c = c["close"]
                 tm_s = c["time"]
 
-                # Enter / Flip at current (next) candle OPEN price
                 if pending is not None:
                     side = pending
                     pending = None
@@ -1382,7 +1410,6 @@ def api_bt():
                 if day_locked:
                     break
 
-                # Optional Trail SL only when explicitly configured (> 0)
                 if pos is not None and (init_sl_pts > 0 or trail_step_pts > 0):
                     cur_opt_c = _opt_price(pos, ds, tm_s, use_open=False)
                     if cur_opt_c is not None:
@@ -1407,7 +1434,6 @@ def api_bt():
                                 reason = "MaxLoss Hit (Day Closed)"
                                 break
 
-                # Optional Target / MaxLoss check when configured (> 0)
                 if pos is not None and not day_locked and (tgt > 0 or ml < 0):
                     cur_opt_c = _opt_price(pos, ds, tm_s, use_open=False)
                     if cur_opt_c is not None:
@@ -1440,13 +1466,11 @@ def api_bt():
                             reason = "MaxLoss Hit (Day Closed)"
                             break
 
-                # Candle close above ref_d -> BUY CE next open; below ref_d -> BUY PE next open
                 if sp_c > ref_d and active_side != 1:
                     pending = "CE"
                 elif sp_c < ref_d and active_side != -1:
                     pending = "PE"
 
-            # Hold until intraday exit time (end of session) if target/SL not hit
             if not day_locked and pos is not None and cs and opt_real_d:
                 last_c = cs[-1]
                 last_opt = _opt_price(pos, ds, last_c["time"], use_open=False)
@@ -1474,7 +1498,7 @@ def api_bt():
                 "strike_used": strike_val,
                 "ce_key": ce_k_used,
                 "pe_key": pe_k_used,
-                "opt_feed": "UPSTOX_1M_OPT_REAL" if opt_real_d else "NO_UPSTOX_OPT_1M",
+                "opt_feed": f"UPSTOX_{tf_min}M_OPT_REAL" if opt_real_d else "NO_UPSTOX_OPT",
                 "ref_used": round(ref_d, 2),
                 "gross_pnl": round(gross_day, 2),
                 "charges": round(charges_day, 2),
@@ -1504,9 +1528,9 @@ def api_bt():
             m_list.append(monthly_d[mk])
 
         if real_opt_days > 0:
-            src = f"{src}+UPSTOX_1M_OPT({real_opt_days}/{len(sel_days)}d)"
+            src = f"{src}+OPT_REAL({real_opt_days}/{len(sel_days)}d)"
         else:
-            src = f"{src} (No Option 1m Candles Returned by Upstox)"
+            src = f"{src} (No Option Candles Returned by Upstox)"
 
         overall_disp = round(net_overall if deduct_charges else gross_overall, 2)
         metrics = calc_report_metrics(daily, all_trades_flat, overall_disp)
