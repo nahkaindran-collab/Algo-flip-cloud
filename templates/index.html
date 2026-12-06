@@ -39,7 +39,7 @@
       justify-content: space-between;
       gap: 10px;
     }
-    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
     .pill {
       padding: 3px 9px;
@@ -116,6 +116,8 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
       border-bottom: 1px solid var(--border);
       padding-bottom: 8px;
     }
@@ -140,7 +142,7 @@
       font-size: 12px;
     }
     input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
-    textarea { min-height: 70px; font-family: monospace; }
+    textarea { min-height: 65px; font-family: monospace; }
 
     .check-row {
       display: flex;
@@ -153,7 +155,19 @@
     .check-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
     .check-row input[type="checkbox"] { width: auto; }
 
-    .table-wrap { overflow-x: auto; max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+    .chart-box {
+      background: #070d19;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+    }
+    canvas#refChart {
+      width: 100%;
+      height: 290px;
+      display: block;
+    }
+
+    .table-wrap { overflow-x: auto; max-height: 330px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
     table { width: 100%; border-collapse: collapse; font-size: 12px; }
     th, td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
     th { background: var(--panel-2); color: var(--muted); font-weight: 600; position: sticky; top: 0; z-index: 1; }
@@ -164,7 +178,7 @@
       border: 1px solid var(--border);
       border-radius: 8px;
       padding: 8px 10px;
-      max-height: 170px;
+      max-height: 160px;
       overflow-y: auto;
       font-family: monospace;
       font-size: 11px;
@@ -237,6 +251,19 @@
       </div>
     </div>
 
+    <!-- Built-in Chart + Reference Line Indicator -->
+    <div class="card">
+      <div class="card-title">
+        <span>Chart & Reference Line Flip Indicator</span>
+        <span id="chartInfoBadge" class="pill warn" style="color:#fbbf24; border-color:rgba(245,158,11,0.4);">
+          Yellow Line = 1st Candle Close Ref | Close &gt; Ref = BUY CE | Close &lt; Ref = BUY PE
+        </span>
+      </div>
+      <div class="chart-box">
+        <canvas id="refChart"></canvas>
+      </div>
+    </div>
+
     <!-- Config & Broker Section -->
     <div class="main-grid">
       <div class="card">
@@ -263,7 +290,7 @@
           </div>
           <div class="field">
             <label>Timeframe (Min)</label>
-            <input id="cfgTf" type="number" min="1" max="60" value="1" />
+            <input id="cfgTf" type="number" min="1" max="60" value="5" />
           </div>
 
           <div class="field">
@@ -444,6 +471,11 @@
   <script>
     let latestDailyRows = [];
     let configDirty = false;
+    let currentRefLine = 25598.25;
+    let currentSpot = 25598.25;
+    let currentChartTitle = "Sample Session Preview";
+    let currentChartCandles = [];
+    let currentChartSignals = [];
 
     function fmtRs(n) {
       const val = Number(n || 0);
@@ -457,6 +489,174 @@
       else if (Number(val) < 0) el.classList.add("neg");
     }
 
+    function buildSampleCandles(refVal) {
+      const r = Number(refVal || 25598.25);
+      const raw = [
+        ["09:15", r - 12, r + 6, r - 18, r],
+        ["09:20", r - 2, r + 35, r - 6, r + 28],
+        ["09:25", r + 24, r + 52, r + 15, r + 45],
+        ["09:30", r + 42, r + 60, r + 18, r + 22],
+        ["09:35", r + 18, r + 26, r - 24, r - 19],
+        ["09:40", r - 20, r - 5, r - 38, r - 28],
+        ["09:45", r - 28, r - 12, r - 32, r - 14],
+        ["09:50", r - 14, r + 24, r - 16, r + 19],
+        ["09:55", r + 18, r + 46, r + 10, r + 40],
+        ["10:00", r + 38, r + 55, r + 20, r + 48],
+      ];
+      const candles = raw.map(([tm, o, h, l, c]) => ({
+        time: tm,
+        open: Number(o.toFixed(2)),
+        high: Number(h.toFixed(2)),
+        low: Number(l.toFixed(2)),
+        close: Number(c.toFixed(2)),
+      }));
+      const signals = [];
+      let side = 0;
+      let pending = null;
+      for (let i = 1; i < candles.length; i++) {
+        const c = candles[i];
+        if (pending) {
+          signals.push({ time: c.time, side: pending, price: c.open });
+          side = pending === "CE" ? 1 : -1;
+          pending = null;
+        }
+        if (c.close > r && side !== 1) pending = "CE";
+        else if (c.close < r && side !== -1) pending = "PE";
+      }
+      return { candles, signals };
+    }
+
+    function drawReferenceChart() {
+      const canvas = document.getElementById("refChart");
+      if (!canvas) return;
+      const dpr = window.devicePixelRatio || 1;
+      const rect = canvas.getBoundingClientRect();
+      const w = Math.max(300, rect.width || 600);
+      const h = rect.height || 290;
+      canvas.width = Math.round(w * dpr);
+      canvas.height = Math.round(h * dpr);
+      const ctx = canvas.getContext("2d");
+      ctx.save();
+      ctx.scale(dpr, dpr);
+
+      ctx.fillStyle = "#070d19";
+      ctx.fillRect(0, 0, w, h);
+
+      let candles = currentChartCandles;
+      let signals = currentChartSignals;
+      if (!candles || !candles.length) {
+        const sample = buildSampleCandles(currentRefLine);
+        candles = sample.candles;
+        signals = sample.signals;
+      }
+
+      const padL = 14, padR = 72, padT = 26, padB = 26;
+      const plotW = Math.max(60, w - padL - padR);
+      const plotH = Math.max(60, h - padT - padB);
+
+      let minP = currentRefLine;
+      let maxP = currentRefLine;
+      candles.forEach(c => {
+        minP = Math.min(minP, Number(c.low ?? c.close), Number(c.open ?? c.close));
+        maxP = Math.max(maxP, Number(c.high ?? c.close), Number(c.open ?? c.close));
+      });
+      const span = Math.max(10, (maxP - minP) * 1.15);
+      const yMin = minP - (span - (maxP - minP)) * 0.5;
+      const yMax = yMin + span;
+
+      const priceToY = p => padT + ((yMax - Number(p)) / (yMax - yMin || 1)) * plotH;
+
+      // Grid lines
+      ctx.strokeStyle = "rgba(143, 163, 196, 0.12)";
+      ctx.lineWidth = 1;
+      for (let g = 0; g <= 4; g++) {
+        const gy = padT + (plotH * g) / 4;
+        ctx.beginPath();
+        ctx.moveTo(padL, gy);
+        ctx.lineTo(w - padR, gy);
+        ctx.stroke();
+        const gp = yMax - ((yMax - yMin) * g) / 4;
+        ctx.fillStyle = "#8fa3c4";
+        ctx.font = "10px monospace";
+        ctx.fillText(gp.toFixed(1), w - padR + 6, gy + 3);
+      }
+
+      // Yellow Reference Line
+      const refY = priceToY(currentRefLine);
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padL, refY);
+      ctx.lineTo(w - padR, refY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(w - padR + 2, refY - 9, padR - 4, 18);
+      ctx.fillStyle = "#070d19";
+      ctx.font = "bold 10px monospace";
+      ctx.fillText(Number(currentRefLine).toFixed(2), w - padR + 5, refY + 3);
+
+      // Header label on chart
+      ctx.fillStyle = "#e6eefc";
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText(currentChartTitle + " | Ref: " + Number(currentRefLine).toFixed(2), padL, 15);
+
+      const stepX = plotW / Math.max(1, candles.length);
+      const candleW = Math.max(3, Math.min(14, stepX * 0.55));
+      const timeToIdx = {};
+
+      candles.forEach((c, idx) => {
+        const cx = padL + idx * stepX + stepX * 0.5;
+        timeToIdx[c.time] = cx;
+        const o = Number(c.open ?? c.close);
+        const cl = Number(c.close);
+        const hi = Number(c.high ?? Math.max(o, cl));
+        const lo = Number(c.low ?? Math.min(o, cl));
+        const isBull = cl >= o;
+        const col = isBull ? "#10b981" : "#ef4444";
+
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(cx, priceToY(hi));
+        ctx.lineTo(cx, priceToY(lo));
+        ctx.stroke();
+
+        const yOpen = priceToY(o);
+        const yClose = priceToY(cl);
+        const top = Math.min(yOpen, yClose);
+        const bh = Math.max(2, Math.abs(yClose - yOpen));
+        ctx.fillStyle = col;
+        ctx.fillRect(cx - candleW * 0.5, top, candleW, bh);
+
+        if (idx % Math.max(1, Math.floor(candles.length / 6)) === 0) {
+          ctx.fillStyle = "#8fa3c4";
+          ctx.font = "10px monospace";
+          ctx.fillText(c.time || "", cx - 12, h - 8);
+        }
+      });
+
+      // BUY CE / BUY PE signal tags
+      (signals || []).forEach(sig => {
+        const sx = timeToIdx[sig.time];
+        if (sx === undefined) return;
+        const sy = priceToY(sig.price);
+        const isCE = sig.side === "CE";
+        ctx.fillStyle = isCE ? "#059669" : "#dc2626";
+        const tag = isCE ? "BUY CE" : "BUY PE";
+        const tw = ctx.measureText(tag).width + 10;
+        const ty = isCE ? Math.min(h - padB - 16, sy + 8) : Math.max(padT + 4, sy - 20);
+        ctx.fillRect(sx - tw * 0.5, ty, tw, 15);
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 9px sans-serif";
+        ctx.fillText(tag, sx - tw * 0.5 + 5, ty + 11);
+      });
+
+      ctx.restore();
+    }
+
     function onIndexChange() {
       const idx = document.getElementById("cfgIndex").value;
       const lotMap = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
@@ -468,7 +668,7 @@
       if (configDirty && !force) return;
       document.getElementById("cfgMode").value = c.mode || "PAPER";
       document.getElementById("cfgIndex").value = c.index || "NIFTY";
-      document.getElementById("cfgTf").value = c.timeframe_min || 1;
+      document.getElementById("cfgTf").value = c.timeframe_min ?? 5;
       document.getElementById("cfgLots").value = c.lots || 1;
       document.getElementById("cfgPrevClose").value = c.prev_close ?? 25648.45;
       document.getElementById("cfgRefLine").value = c.ref_line ?? 25598.25;
@@ -521,9 +721,12 @@
         tokBadge.textContent = s.token_status || "UNVERIFIED";
         tokBadge.className = "pill " + (s.token_status === "VALID" ? "live" : "warn");
 
-        document.getElementById("kpiSpot").textContent = Number(s.index_ltp || 0).toFixed(2);
+        currentRefLine = Number(c.ref_line || 25598.25);
+        currentSpot = Number(s.index_ltp || currentRefLine);
+
+        document.getElementById("kpiSpot").textContent = currentSpot.toFixed(2);
         document.getElementById("kpiRef").textContent =
-          "Ref: " + Number(c.ref_line || 0).toFixed(2) + " | Strike: " + (s.fixed_strike || "--");
+          "Ref: " + currentRefLine.toFixed(2) + " | Strike: " + (s.fixed_strike || "--");
 
         document.getElementById("kpiPos").textContent = s.position || "NONE";
         document.getElementById("kpiPosSub").textContent =
@@ -542,6 +745,8 @@
 
         const logBox = document.getElementById("logBox");
         logBox.innerHTML = (s.logs || []).map(x => "<div>" + escapeHtml(x) + "</div>").join("");
+
+        drawReferenceChart();
       } catch (e) {
         // Silent poll error
       }
@@ -558,7 +763,7 @@
       const payload = {
         mode: document.getElementById("cfgMode").value,
         index: document.getElementById("cfgIndex").value,
-        timeframe_min: Number(document.getElementById("cfgTf").value || 1),
+        timeframe_min: Number(document.getElementById("cfgTf").value || 5),
         lots: Number(document.getElementById("cfgLots").value || 1),
         prev_close: Number(document.getElementById("cfgPrevClose").value || 25648.45),
         ref_line: Number(document.getElementById("cfgRefLine").value || 25598.25),
@@ -710,6 +915,7 @@
     async function runBacktest() {
       const payload = {
         index: document.getElementById("cfgIndex").value,
+        timeframe_min: Number(document.getElementById("cfgTf").value || 5),
         lots: Number(document.getElementById("cfgLots").value || 1),
         prev_close: Number(document.getElementById("cfgPrevClose").value || 25648.45),
         ref_line: Number(document.getElementById("cfgRefLine").value || 25598.25),
@@ -779,13 +985,28 @@
           `).join("")
         : `<tr><td colspan="6" style="color:var(--muted);">No daily rows</td></tr>`;
 
+      const targetDay = latestDailyRows.find(d => d.date === "2026-12-04") || latestDailyRows[latestDailyRows.length - 1];
+      if (targetDay) {
+        loadDayIntoChart(targetDay);
+      }
       document.getElementById("dayTradeDetail").style.display = "none";
+    }
+
+    function loadDayIntoChart(dayRow) {
+      if (!dayRow) return;
+      currentRefLine = Number(dayRow.ref_used || currentRefLine);
+      currentChartTitle = (document.getElementById("cfgIndex").value || "NIFTY") + " (" + document.getElementById("cfgTf").value + "m) - " + dayRow.date;
+      currentChartCandles = dayRow.candles || [];
+      currentChartSignals = dayRow.signals || [];
+      drawReferenceChart();
     }
 
     function showDayTrades(idx) {
       const dayRow = latestDailyRows[idx];
       const box = document.getElementById("dayTradeDetail");
       if (!dayRow) return;
+      loadDayIntoChart(dayRow);
+
       const tList = dayRow.trade_details || [];
       const rowsHtml = tList.length
         ? tList.map(t => `
@@ -808,6 +1029,7 @@
       });
     });
 
+    window.addEventListener("resize", drawReferenceChart);
     refreshStatus();
     setInterval(refreshStatus, 3000);
   </script>
