@@ -3,223 +3,813 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Strategy Config, Dynamic Backtest & Broker Margin</title>
+  <title>FlipCore Algo Terminal</title>
   <style>
+    :root {
+      --bg: #070d19;
+      --panel: #0e172a;
+      --panel-2: #13203a;
+      --border: #1e2f4d;
+      --text: #e6eefc;
+      --muted: #8fa3c4;
+      --accent: #3b82f6;
+      --accent-2: #2563eb;
+      --green: #10b981;
+      --red: #ef4444;
+      --amber: #f59e0b;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      font-family: Arial, sans-serif;
-      max-width: 900px;
-      margin: 24px auto;
-      padding: 0 16px;
-      background: #f6f8fa;
-      color: #1f2328;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+      padding: 12px;
     }
-    .card {
-      background: #fff;
-      border: 1px solid #d0d7de;
-      border-radius: 8px;
-      padding: 18px;
-      margin-bottom: 18px;
+    .container { max-width: 1380px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    .topbar {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
     }
-    h2 { margin-top: 0; font-size: 18px; }
-    .grid {
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { font-size: 16px; font-weight: 700; letter-spacing: 0.3px; }
+    .pill {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 600;
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      color: var(--muted);
+    }
+    .pill.live { color: #34d399; border-color: rgba(16, 185, 129, 0.4); background: rgba(16, 185, 129, 0.12); }
+    .pill.paper { color: #60a5fa; border-color: rgba(59, 130, 246, 0.4); background: rgba(59, 130, 246, 0.12); }
+    .pill.warn { color: #fbbf24; border-color: rgba(245, 158, 11, 0.4); background: rgba(245, 158, 11, 0.12); }
+    .pill.stop { color: #f87171; border-color: rgba(239, 68, 68, 0.4); background: rgba(239, 68, 68, 0.12); }
+
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    button {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    button:hover { border-color: var(--accent); background: #182949; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    button.primary:hover { background: var(--accent-2); }
+    button.success { background: #059669; border-color: #10b981; color: #fff; }
+    button.success:hover { background: #047857; }
+    button.danger { background: #dc2626; border-color: #ef4444; color: #fff; }
+    button.danger:hover { background: #b91c1c; }
+
+    .kpi-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 10px;
+    }
+    .kpi {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 11px 13px;
+    }
+    .kpi .label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+    .kpi .val { font-size: 17px; font-weight: 700; }
+    .kpi .sub { font-size: 11px; color: var(--muted); margin-top: 3px; }
+    .pos { color: #34d399; }
+    .neg { color: #f87171; }
+
+    .main-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr;
       gap: 12px;
     }
-    label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
-    input, select {
-      width: 100%;
-      padding: 8px;
-      border: 1px solid #c5ccd4;
-      border-radius: 6px;
-      box-sizing: border-box;
+    @media (max-width: 980px) {
+      .main-grid { grid-template-columns: 1fr; }
     }
-    button {
-      margin-top: 12px;
-      margin-right: 8px;
-      padding: 9px 14px;
-      border: none;
-      border-radius: 6px;
-      cursor: pointer;
-      font-weight: 600;
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
     }
-    .btn-save { background: #1f883d; color: #fff; }
-    .btn-backtest { background: #0969da; color: #fff; }
-    .btn-margin { background: #6e40c9; color: #fff; }
-    .status {
-      margin-top: 10px;
-      padding: 10px;
-      border-radius: 6px;
+    .card-title {
       font-size: 14px;
-      display: none;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
     }
-    .ok { background: #dafbe1; color: #116329; display: block; }
-    .err { background: #ffebe9; color: #a40e26; display: block; }
-    pre {
-      background: #0d1117;
-      color: #e6edf3;
-      padding: 12px;
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 9px;
+    }
+    @media (max-width: 640px) {
+      .form-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 11px; color: var(--muted); }
+    input, select, textarea {
+      width: 100%;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
       border-radius: 6px;
-      overflow-x: auto;
-      font-size: 13px;
+      padding: 6px 8px;
+      font-size: 12px;
+    }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: var(--accent); }
+    textarea { min-height: 70px; font-family: monospace; }
+
+    .check-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 14px;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .check-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+    .check-row input[type="checkbox"] { width: auto; }
+
+    .table-wrap { overflow-x: auto; max-height: 360px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { padding: 7px 9px; border-bottom: 1px solid var(--border); text-align: left; white-space: nowrap; }
+    th { background: var(--panel-2); color: var(--muted); font-weight: 600; position: sticky; top: 0; z-index: 1; }
+    tr:hover td { background: rgba(59, 130, 246, 0.06); }
+
+    .logs {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 10px;
+      max-height: 170px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 11px;
+      color: #b7c8e6;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .note-box {
+      background: var(--panel-2);
+      border: 1px dashed var(--border);
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .detail-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 9px;
+      font-size: 12px;
     }
   </style>
 </head>
 <body>
-
-  <!-- 1. Strategy Configuration & Dynamic Backtest -->
-  <div class="card">
-    <h2>1. Strategy Configuration & Dynamic Backtest</h2>
-    <div class="grid">
-      <div>
-        <label>Symbol</label>
-        <input id="symbol" type="text" value="{{ config.get('symbol', 'NIFTY') }}" />
+  <div class="container">
+    <!-- Top Bar -->
+    <div class="topbar">
+      <div class="brand">
+        <h1>FlipCore Algo Terminal</h1>
+        <span id="modePill" class="pill paper">PAPER</span>
+        <span id="runPill" class="pill warn">STOPPED</span>
+        <span id="mktPill" class="pill">MARKET: --</span>
       </div>
-      <div>
-        <label>Timeframe (செலக்ட் பண்ணது தான் Backtest ஆகும்)</label>
-        <select id="timeframe">
-          {% set current_tf = config.get('timeframe', '5m') %}
-          <option value="1m" {% if current_tf == '1m' %}selected{% endif %}>1m</option>
-          <option value="3m" {% if current_tf == '3m' %}selected{% endif %}>3m</option>
-          <option value="5m" {% if current_tf == '5m' %}selected{% endif %}>5m</option>
-          <option value="15m" {% if current_tf == '15m' %}selected{% endif %}>15m</option>
-          <option value="30m" {% if current_tf == '30m' %}selected{% endif %}>30m</option>
-          <option value="1h" {% if current_tf == '1h' %}selected{% endif %}>1h</option>
-          <option value="1d" {% if current_tf == '1d' %}selected{% endif %}>1d</option>
-        </select>
-      </div>
-      <div>
-        <label>Capital (₹)</label>
-        <input id="capital" type="number" value="{{ config.get('capital', 100000) }}" />
-      </div>
-      <div>
-        <label>Stop Loss (₹)</label>
-        <input id="stop_loss" type="number" value="{{ config.get('stop_loss', 0) }}" />
-      </div>
-      <div>
-        <label>Target (₹)</label>
-        <input id="target" type="number" value="{{ config.get('target', 0) }}" />
-      </div>
-      <div>
-        <label>From Date</label>
-        <input id="from_date" type="date" value="{{ config.get('from_date', '') }}" />
-      </div>
-      <div>
-        <label>To Date</label>
-        <input id="to_date" type="date" value="{{ config.get('to_date', '') }}" />
+      <div class="btn-row">
+        <button id="btnStart" class="success" onclick="sendControl('start')">START</button>
+        <button id="btnStop" class="danger" onclick="sendControl('stop')">STOP & EXIT DAY</button>
+        <button onclick="sendControl('reset')">RESET</button>
+        <button onclick="syncMarket()">SYNC REF & KEYS</button>
       </div>
     </div>
 
-    <button class="btn-save" onclick="saveConfiguration()">Save & Configuration</button>
-    <button class="btn-backtest" onclick="runBacktest()">Run Backtest</button>
-
-    <div id="btStatus" class="status"></div>
-    <pre id="btOutput">Backtest result இங்கே வரும்...</pre>
-  </div>
-
-  <!-- 2. Broker Margin / Capital Fetch -->
-  <div class="card">
-    <h2>2. Broker Margin / Capital Fetch</h2>
-    <div class="grid">
-      <div>
-        <label>Broker Margin API URL</label>
-        <input id="broker_url" type="text" placeholder="https://api.broker.com/v2/user/margins" />
+    <!-- Top KPIs -->
+    <div class="kpi-grid">
+      <div class="kpi">
+        <div class="label">Broker Margin</div>
+        <div id="kpiMargin" class="val">₹0.00</div>
+        <div id="kpiMarginSub" class="sub">Token: UNVERIFIED</div>
       </div>
-      <div>
-        <label>Access Token</label>
-        <input id="access_token" type="password" placeholder="Enter broker access token" />
+      <div class="kpi">
+        <div class="label">Index Spot / Ref Line</div>
+        <div id="kpiSpot" class="val">--</div>
+        <div id="kpiRef" class="sub">Ref: -- | Strike: --</div>
       </div>
-      <div>
-        <label>Segment</label>
-        <select id="segment">
-          <option value="equity">equity</option>
-          <option value="commodity">commodity</option>
-        </select>
+      <div class="kpi">
+        <div class="label">Active Position</div>
+        <div id="kpiPos" class="val">NONE</div>
+        <div id="kpiPosSub" class="sub">Entry: -- | LTP: --</div>
       </div>
-      <div>
-        <label>Fallback / Manual Capital (₹)</label>
-        <input id="manual_capital" type="number" value="100000" />
+      <div class="kpi">
+        <div class="label">Live / Session PnL</div>
+        <div id="kpiPnl" class="val">₹0.00</div>
+        <div id="kpiPnlSub" class="sub">Realized: ₹0.00 | Unrealized: ₹0.00</div>
+      </div>
+      <div class="kpi">
+        <div class="label">Backtest Total PnL</div>
+        <div id="kpiBtPnl" class="val">₹0.00</div>
+        <div id="kpiBtSub" class="sub">Win/Loss Days: 0/0 | Trades: 0</div>
       </div>
     </div>
 
-    <button class="btn-margin" onclick="fetchMargin()">Fetch Broker Margin</button>
-    <div id="marginStatus" class="status"></div>
+    <!-- Config & Broker Section -->
+    <div class="main-grid">
+      <div class="card">
+        <div class="card-title">
+          <span>Strategy & Execution Settings</span>
+          <span id="lotBadge" class="pill">Lot: 65</span>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>Mode</label>
+            <select id="cfgMode">
+              <option value="PAPER">PAPER</option>
+              <option value="LIVE">LIVE</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Index</label>
+            <select id="cfgIndex" onchange="onIndexChange()">
+              <option value="NIFTY">NIFTY</option>
+              <option value="BANKNIFTY">BANKNIFTY</option>
+              <option value="SENSEX">SENSEX</option>
+            </select>
+          </div>
+          <div class="field">
+            <label>Timeframe (Min)</label>
+            <input id="cfgTf" type="number" min="1" max="60" value="1" />
+          </div>
+
+          <div class="field">
+            <label>Lots</label>
+            <input id="cfgLots" type="number" min="1" value="1" />
+          </div>
+          <div class="field">
+            <label>Prev Close</label>
+            <input id="cfgPrevClose" type="number" step="0.05" value="25648.45" />
+          </div>
+          <div class="field">
+            <label>Ref Line (1st Candle Close)</label>
+            <input id="cfgRefLine" type="number" step="0.05" value="25598.25" />
+          </div>
+
+          <div class="field">
+            <label>Target Profit (0 = Off)</label>
+            <input id="cfgTarget" type="number" step="1" value="0" />
+          </div>
+          <div class="field">
+            <label>Max Loss (0 = Off)</label>
+            <input id="cfgMaxLoss" type="number" step="1" value="0" />
+          </div>
+          <div class="field">
+            <label>Init SL Pts (0 = Off)</label>
+            <input id="cfgInitSl" type="number" step="0.5" value="0" />
+          </div>
+
+          <div class="field">
+            <label>Trail Step Pts (0 = Off)</label>
+            <input id="cfgTrailStep" type="number" step="0.5" value="0" />
+          </div>
+          <div class="field">
+            <label>Open Time</label>
+            <input id="cfgOpenTime" type="text" value="09:15" />
+          </div>
+          <div class="field">
+            <label>Intraday Exit Time</label>
+            <input id="cfgCloseTime" type="text" value="15:25" />
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="primary" onclick="saveConfig()">SAVE & LOCK CONFIG</button>
+          <button onclick="resolveKeys()">RESOLVE OPTION KEYS</button>
+        </div>
+
+        <div id="keyBasisNote" class="note-box">
+          1st candle close = Ref line. Close &gt; Ref buys CE on next candle open; Close &lt; Ref buys PE on next candle open. Target/MaxLoss or Manual Exit closes the day.
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">
+          <span>Upstox API & Keys</span>
+          <span id="tokenBadge" class="pill warn">UNVERIFIED</span>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label>API Key</label>
+            <input id="upApiKey" type="text" placeholder="Upstox API Key" />
+          </div>
+          <div class="field">
+            <label>API Secret</label>
+            <input id="upApiSecret" type="password" placeholder="Upstox API Secret" />
+          </div>
+          <div class="field">
+            <label>Redirect URI</label>
+            <input id="upRedirectUri" type="text" value="https://127.0.0.1/callback" />
+          </div>
+
+          <div class="field" style="grid-column: span 2;">
+            <label>Access Token</label>
+            <input id="upAccessToken" type="password" placeholder="Paste Upstox Access Token" />
+          </div>
+          <div class="field">
+            <label>Auth Code (Exchange)</label>
+            <input id="upAuthCode" type="text" placeholder="Optional auth code" />
+          </div>
+
+          <div class="field">
+            <label>CE Instrument Key</label>
+            <input id="cfgCeKey" type="text" placeholder="Auto / Manual CE key" />
+          </div>
+          <div class="field" style="grid-column: span 2;">
+            <label>PE Instrument Key</label>
+            <input id="cfgPeKey" type="text" placeholder="Auto / Manual PE key" />
+          </div>
+        </div>
+
+        <div class="btn-row">
+          <button class="primary" onclick="verifyToken()">VERIFY TOKEN & MARGIN</button>
+          <button onclick="getAuthUrl()">GET LOGIN URL</button>
+          <button onclick="exchangeCode()">EXCHANGE CODE</button>
+        </div>
+
+        <div class="logs" id="logBox"></div>
+      </div>
+    </div>
+
+    <!-- Backtest Section -->
+    <div class="card">
+      <div class="card-title">
+        <span>Backtest & Daily / Monthly Report</span>
+        <span id="btSourceBadge" class="pill">SOURCE: --</span>
+      </div>
+
+      <div class="form-grid" style="grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));">
+        <div class="field">
+          <label>Backtest Days</label>
+          <input id="btDays" type="number" min="1" max="365" value="20" />
+        </div>
+        <div class="field" style="justify-content: flex-end;">
+          <button class="primary" onclick="runBacktest()">RUN BACKTEST</button>
+        </div>
+      </div>
+
+      <div class="check-row">
+        <label><input id="btFirstCandleRef" type="checkbox" checked /> Use 1st Candle Close as Ref Line</label>
+        <label><input id="btDeductCharges" type="checkbox" /> Deduct Charges</label>
+      </div>
+
+      <div class="field">
+        <label>Optional Custom 1m CSV (date,time,open,close — leave empty to use Upstox historical)</label>
+        <textarea id="btCsvText" placeholder="2026-12-04,09:15,25560.00,25578.65&#10;2026-12-04,09:16,25578.65,25595.00"></textarea>
+        <div class="btn-row" style="margin-top: 6px;">
+          <button onclick="uploadCsv()">APPLY CSV</button>
+          <button onclick="clearCsv()">CLEAR CSV</button>
+        </div>
+      </div>
+
+      <div id="btMetrics" class="note-box">
+        Sharpe: 0.00 | Expectancy: ₹0.00 | Max Profit: ₹0.00 | Max Loss: ₹0.00 | Avg Margin: ₹0.00
+      </div>
+
+      <div class="main-grid" style="grid-template-columns: 1fr 1.4fr;">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Month</th>
+                <th>Trades</th>
+                <th>Win/Loss</th>
+                <th>PnL</th>
+                <th>Cum PnL</th>
+              </tr>
+            </thead>
+            <tbody id="monthlyBody">
+              <tr><td colspan="5" style="color:var(--muted);">No monthly data yet</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Date</th>
+                <th>Strike</th>
+                <th>Ref</th>
+                <th>Trades</th>
+                <th>PnL</th>
+                <th>Reason</th>
+              </tr>
+            </thead>
+            <tbody id="dailyBody">
+              <tr><td colspan="6" style="color:var(--muted);">Run backtest to view daily results</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <div id="dayTradeDetail" class="detail-box" style="display:none;"></div>
+    </div>
   </div>
 
   <script>
-    function showBox(el, ok, msg) {
-      el.className = "status " + (ok ? "ok" : "err");
-      el.textContent = msg;
+    let latestDailyRows = [];
+    let configDirty = false;
+
+    function fmtRs(n) {
+      const val = Number(n || 0);
+      const sign = val < 0 ? "-" : "";
+      return sign + "₹" + Math.abs(val).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     }
 
-    function getFormConfig() {
-      return {
-        strategy_id: "default",
-        symbol: document.getElementById("symbol").value,
-        timeframe: document.getElementById("timeframe").value,
-        capital: document.getElementById("capital").value,
-        stop_loss: document.getElementById("stop_loss").value,
-        target: document.getElementById("target").value,
-        from_date: document.getElementById("from_date").value,
-        to_date: document.getElementById("to_date").value,
+    function setPnlClass(el, val) {
+      el.classList.remove("pos", "neg");
+      if (Number(val) > 0) el.classList.add("pos");
+      else if (Number(val) < 0) el.classList.add("neg");
+    }
+
+    function onIndexChange() {
+      const idx = document.getElementById("cfgIndex").value;
+      const lotMap = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 };
+      document.getElementById("lotBadge").textContent = "Lot: " + (lotMap[idx] || 65);
+    }
+
+    function populateFormFromConfig(c, force = false) {
+      if (!c) return;
+      if (configDirty && !force) return;
+      document.getElementById("cfgMode").value = c.mode || "PAPER";
+      document.getElementById("cfgIndex").value = c.index || "NIFTY";
+      document.getElementById("cfgTf").value = c.timeframe_min || 1;
+      document.getElementById("cfgLots").value = c.lots || 1;
+      document.getElementById("cfgPrevClose").value = c.prev_close ?? 25648.45;
+      document.getElementById("cfgRefLine").value = c.ref_line ?? 25598.25;
+      document.getElementById("cfgTarget").value = c.target_profit ?? 0;
+      document.getElementById("cfgMaxLoss").value = Math.abs(Number(c.max_loss ?? 0));
+      document.getElementById("cfgInitSl").value = c.init_sl_pts ?? 0;
+      document.getElementById("cfgTrailStep").value = c.trail_step_pts ?? 0;
+      document.getElementById("cfgOpenTime").value = c.open_time || "09:15";
+      document.getElementById("cfgCloseTime").value = c.close_time || "15:25";
+      document.getElementById("upApiKey").value = c.upstox_api_key || "";
+      document.getElementById("upRedirectUri").value = c.upstox_redirect_uri || "https://127.0.0.1/callback";
+      document.getElementById("cfgCeKey").value = c.ce_instrument_key || "";
+      document.getElementById("cfgPeKey").value = c.pe_instrument_key || "";
+      document.getElementById("lotBadge").textContent = "Lot: " + (c.lot_size || 65);
+    }
+
+    async function refreshStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const data = await res.json();
+        const c = data.config || {};
+        const s = data.state || {};
+
+        populateFormFromConfig(c, false);
+
+        const modePill = document.getElementById("modePill");
+        modePill.textContent = c.mode || "PAPER";
+        modePill.className = "pill " + ((c.mode || "").toUpperCase() === "LIVE" ? "live" : "paper");
+
+        const runPill = document.getElementById("runPill");
+        if (s.stopped_for_day) {
+          runPill.textContent = "DAY CLOSED";
+          runPill.className = "pill stop";
+        } else if (s.running) {
+          runPill.textContent = "RUNNING";
+          runPill.className = "pill live";
+        } else {
+          runPill.textContent = "STOPPED";
+          runPill.className = "pill warn";
+        }
+
+        document.getElementById("mktPill").textContent = "MARKET: " + (s.market_status || "--");
+
+        const mVal = s.broker_margin !== null && s.broker_margin !== undefined ? Number(s.broker_margin) : 0;
+        document.getElementById("kpiMargin").textContent = fmtRs(mVal);
+        document.getElementById("kpiMarginSub").textContent =
+          "Token: " + (s.token_status || "UNVERIFIED") + (s.token_user ? " (" + s.token_user + ")" : "");
+
+        const tokBadge = document.getElementById("tokenBadge");
+        tokBadge.textContent = s.token_status || "UNVERIFIED";
+        tokBadge.className = "pill " + (s.token_status === "VALID" ? "live" : "warn");
+
+        document.getElementById("kpiSpot").textContent = Number(s.index_ltp || 0).toFixed(2);
+        document.getElementById("kpiRef").textContent =
+          "Ref: " + Number(c.ref_line || 0).toFixed(2) + " | Strike: " + (s.fixed_strike || "--");
+
+        document.getElementById("kpiPos").textContent = s.position || "NONE";
+        document.getElementById("kpiPosSub").textContent =
+          "Entry: " + Number(s.entry_price || 0).toFixed(2) + " | LTP: " + Number(s.current_option_ltp || 0).toFixed(2);
+
+        const pnlEl = document.getElementById("kpiPnl");
+        const totPnl = Number(s.total_pnl || 0);
+        pnlEl.textContent = fmtRs(totPnl);
+        setPnlClass(pnlEl, totPnl);
+        document.getElementById("kpiPnlSub").textContent =
+          "Realized: " + fmtRs(s.realized_pnl || 0) + " | Unrealized: " + fmtRs(s.unrealized_pnl || 0);
+
+        if (s.key_basis_note) {
+          document.getElementById("keyBasisNote").textContent = s.key_basis_note;
+        }
+
+        const logBox = document.getElementById("logBox");
+        logBox.innerHTML = (s.logs || []).map(x => "<div>" + escapeHtml(x) + "</div>").join("");
+      } catch (e) {
+        // Silent poll error
+      }
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+    }
+
+    async function saveConfig() {
+      const payload = {
+        mode: document.getElementById("cfgMode").value,
+        index: document.getElementById("cfgIndex").value,
+        timeframe_min: Number(document.getElementById("cfgTf").value || 1),
+        lots: Number(document.getElementById("cfgLots").value || 1),
+        prev_close: Number(document.getElementById("cfgPrevClose").value || 25648.45),
+        ref_line: Number(document.getElementById("cfgRefLine").value || 25598.25),
+        target_profit: Number(document.getElementById("cfgTarget").value || 0),
+        max_loss: Number(document.getElementById("cfgMaxLoss").value || 0),
+        init_sl_pts: Number(document.getElementById("cfgInitSl").value || 0),
+        trail_step_pts: Number(document.getElementById("cfgTrailStep").value || 0),
+        open_time: document.getElementById("cfgOpenTime").value.trim() || "09:15",
+        close_time: document.getElementById("cfgCloseTime").value.trim() || "15:25",
+        upstox_api_key: document.getElementById("upApiKey").value.trim(),
+        upstox_api_secret: document.getElementById("upApiSecret").value.trim(),
+        upstox_redirect_uri: document.getElementById("upRedirectUri").value.trim(),
+        ce_instrument_key: document.getElementById("cfgCeKey").value.trim(),
+        pe_instrument_key: document.getElementById("cfgPeKey").value.trim(),
+        manual_locked: true,
       };
-    }
+      const tokVal = document.getElementById("upAccessToken").value.trim();
+      if (tokVal) payload.upstox_access_token = tokVal;
 
-    async function saveConfiguration() {
-      const box = document.getElementById("btStatus");
-      const res = await fetch("/api/save-config", {
+      const res = await fetch("/api/config", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(getFormConfig()),
+        body: JSON.stringify(payload),
       });
       const data = await res.json();
-      showBox(box, data.success, data.message || "Error");
+      configDirty = false;
+      populateFormFromConfig(data.config, true);
+      await refreshStatus();
+    }
+
+    async function verifyToken() {
+      const payload = {
+        upstox_api_key: document.getElementById("upApiKey").value.trim(),
+        upstox_api_secret: document.getElementById("upApiSecret").value.trim(),
+        upstox_access_token: document.getElementById("upAccessToken").value.trim(),
+      };
+      const res = await fetch("/api/verify-token", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (data.ce_instrument_key) document.getElementById("cfgCeKey").value = data.ce_instrument_key;
+      if (data.pe_instrument_key) document.getElementById("cfgPeKey").value = data.pe_instrument_key;
+      if (data.prev_close) document.getElementById("cfgPrevClose").value = data.prev_close;
+      if (data.ref_line) document.getElementById("cfgRefLine").value = data.ref_line;
+      await refreshStatus();
+      alert(data.valid ? ("Token Verified: " + (data.user || "")) : ("Token Check: " + (data.message || "Invalid")));
+    }
+
+    async function getAuthUrl() {
+      const res = await fetch("/api/upstox/auth-url", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          upstox_api_key: document.getElementById("upApiKey").value.trim(),
+          upstox_redirect_uri: document.getElementById("upRedirectUri").value.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (data.ok && data.auth_url) {
+        window.open(data.auth_url, "_blank");
+      } else {
+        alert(data.error || "Could not create login URL");
+      }
+    }
+
+    async function exchangeCode() {
+      const res = await fetch("/api/upstox/exchange-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          code: document.getElementById("upAuthCode").value.trim(),
+          upstox_api_key: document.getElementById("upApiKey").value.trim(),
+          upstox_api_secret: document.getElementById("upApiSecret").value.trim(),
+          upstox_redirect_uri: document.getElementById("upRedirectUri").value.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (data.ok && data.access_token) {
+        document.getElementById("upAccessToken").value = data.access_token;
+        if (data.ce_instrument_key) document.getElementById("cfgCeKey").value = data.ce_instrument_key;
+        if (data.pe_instrument_key) document.getElementById("cfgPeKey").value = data.pe_instrument_key;
+        await refreshStatus();
+        alert("Token generated and synced!");
+      } else {
+        alert(data.error || "Code exchange failed");
+      }
+    }
+
+    async function syncMarket() {
+      const res = await fetch("/api/sync-market", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          index: document.getElementById("cfgIndex").value,
+          upstox_access_token: document.getElementById("upAccessToken").value.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (data.prev_close) document.getElementById("cfgPrevClose").value = data.prev_close;
+      if (data.ref_line) document.getElementById("cfgRefLine").value = data.ref_line;
+      if (data.ce_instrument_key) document.getElementById("cfgCeKey").value = data.ce_instrument_key;
+      if (data.pe_instrument_key) document.getElementById("cfgPeKey").value = data.pe_instrument_key;
+      await refreshStatus();
+    }
+
+    async function resolveKeys() {
+      const res = await fetch("/api/resolve-keys", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          index: document.getElementById("cfgIndex").value,
+          prev_close: Number(document.getElementById("cfgPrevClose").value || 25648.45),
+          upstox_access_token: document.getElementById("upAccessToken").value.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (data.ce_instrument_key) document.getElementById("cfgCeKey").value = data.ce_instrument_key;
+      if (data.pe_instrument_key) document.getElementById("cfgPeKey").value = data.pe_instrument_key;
+      await refreshStatus();
+      alert(data.ok ? ("Keys Resolved (Expiry: " + (data.expiry || "") + ")") : (data.error || "Key resolution failed"));
+    }
+
+    async function sendControl(cmd) {
+      const res = await fetch("/api/control/" + cmd, { method: "POST" });
+      const data = await res.json();
+      if (data.status === "market_closed") {
+        alert("Market is currently closed (" + (data.state?.market_status || "") + ").");
+      }
+      await refreshStatus();
+    }
+
+    async function uploadCsv() {
+      const res = await fetch("/api/backtest-csv", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ csv_text: document.getElementById("btCsvText").value }),
+      });
+      const data = await res.json();
+      alert("CSV Candles Loaded: " + (data.count || 0));
+    }
+
+    async function clearCsv() {
+      document.getElementById("btCsvText").value = "";
+      await uploadCsv();
     }
 
     async function runBacktest() {
-      const box = document.getElementById("btStatus");
-      const out = document.getElementById("btOutput");
-      const res = await fetch("/api/run-backtest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(getFormConfig()),
-      });
-      const data = await res.json();
-      if (!data.success) {
-        showBox(box, false, data.message);
-        return;
-      }
-      showBox(box, true, `Backtest completed with Timeframe: ${data.applied_timeframe}`);
-      out.textContent = JSON.stringify(data.result, null, 2);
-    }
-
-    async function fetchMargin() {
-      const box = document.getElementById("marginStatus");
       const payload = {
-        broker_url: document.getElementById("broker_url").value,
-        access_token: document.getElementById("access_token").value,
-        segment: document.getElementById("segment").value,
-        manual_capital: document.getElementById("manual_capital").value,
+        index: document.getElementById("cfgIndex").value,
+        lots: Number(document.getElementById("cfgLots").value || 1),
+        prev_close: Number(document.getElementById("cfgPrevClose").value || 25648.45),
+        ref_line: Number(document.getElementById("cfgRefLine").value || 25598.25),
+        target_profit: Number(document.getElementById("cfgTarget").value || 0),
+        max_loss: Number(document.getElementById("cfgMaxLoss").value || 0),
+        init_sl_pts: Number(document.getElementById("cfgInitSl").value || 0),
+        trail_step_pts: Number(document.getElementById("cfgTrailStep").value || 0),
+        days: Number(document.getElementById("btDays").value || 20),
+        use_day_first_candle_ref: document.getElementById("btFirstCandleRef").checked,
+        deduct_charges: document.getElementById("btDeductCharges").checked,
       };
 
-      const res = await fetch("/api/get-margin", {
+      const res = await fetch("/api/backtest", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const data = await res.json();
 
-      if (data.success) {
-        document.getElementById("capital").value = data.margin;
-        showBox(box, true, `Broker Margin fetched: ₹${data.margin} (Capital box updated)`);
-      } else {
-        showBox(
-          box,
-          false,
-          `Error: ${data.error} | Fallback Capital: ₹${data.margin}`
-        );
+      document.getElementById("btSourceBadge").textContent = "SOURCE: " + (data.data_source || "--");
+      if (!data.ok) {
+        alert(data.error || "Backtest failed");
+        return;
       }
+
+      const btPnlEl = document.getElementById("kpiBtPnl");
+      const ovPnl = Number(data.overall_pnl || 0);
+      btPnlEl.textContent = fmtRs(ovPnl);
+      setPnlClass(btPnlEl, ovPnl);
+      document.getElementById("kpiBtSub").textContent =
+        "Win/Loss Days: " + (data.win_days || 0) + "/" + (data.loss_days || 0) + " | Trades: " + (data.total_trades || 0);
+
+      document.getElementById("btMetrics").textContent =
+        "Sharpe: " + Number(data.sharpe_ratio || 0).toFixed(2) +
+        " | Expectancy: " + fmtRs(data.expectancy || 0) +
+        " | Max Profit: " + fmtRs(data.max_profit || 0) +
+        " | Max Loss: " + fmtRs(data.max_loss_metric || 0) +
+        " | Charges: " + fmtRs(data.total_charges || 0) +
+        " | Avg Margin: " + fmtRs(data.estimated_avg_margin || 0);
+
+      const mBody = document.getElementById("monthlyBody");
+      const mRows = data.monthly || [];
+      mBody.innerHTML = mRows.length
+        ? mRows.map(m => `
+            <tr>
+              <td>${escapeHtml(m.month)}</td>
+              <td>${m.trades}</td>
+              <td>${m.win_days}W / ${m.loss_days}L</td>
+              <td class="${Number(m.pnl) >= 0 ? 'pos' : 'neg'}">${fmtRs(m.pnl)}</td>
+              <td class="${Number(m.cum_pnl) >= 0 ? 'pos' : 'neg'}">${fmtRs(m.cum_pnl)}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="5" style="color:var(--muted);">No monthly rows</td></tr>`;
+
+      latestDailyRows = data.daily || [];
+      const dBody = document.getElementById("dailyBody");
+      dBody.innerHTML = latestDailyRows.length
+        ? latestDailyRows.map((d, idx) => `
+            <tr style="cursor:pointer;" onclick="showDayTrades(${idx})">
+              <td>${escapeHtml(d.date)}</td>
+              <td>${escapeHtml(String(d.strike_used || ""))}</td>
+              <td>${Number(d.ref_used || 0).toFixed(2)}</td>
+              <td>${d.trades}</td>
+              <td class="${Number(d.pnl) >= 0 ? 'pos' : 'neg'}">${fmtRs(d.pnl)}</td>
+              <td>${escapeHtml(d.exit_reason || "")}</td>
+            </tr>
+          `).join("")
+        : `<tr><td colspan="6" style="color:var(--muted);">No daily rows</td></tr>`;
+
+      document.getElementById("dayTradeDetail").style.display = "none";
     }
+
+    function showDayTrades(idx) {
+      const dayRow = latestDailyRows[idx];
+      const box = document.getElementById("dayTradeDetail");
+      if (!dayRow) return;
+      const tList = dayRow.trade_details || [];
+      const rowsHtml = tList.length
+        ? tList.map(t => `
+            <div style="padding:4px 0; border-bottom:1px solid var(--border);">
+              <b>${escapeHtml(t.strike)}</b> | Entry: ${escapeHtml(t.entry_time)} @ ${Number(t.entry_price).toFixed(2)}
+              → Exit: ${escapeHtml(t.exit_time)} @ ${Number(t.exit_price).toFixed(2)}
+              | PnL: <span class="${Number(t.pnl) >= 0 ? 'pos' : 'neg'}">${fmtRs(t.pnl)}</span>
+              | <i>${escapeHtml(t.reason)}</i>
+            </div>
+          `).join("")
+        : "<div style='color:var(--muted);'>No trades on this day</div>";
+
+      box.innerHTML = `<div style="font-weight:700; margin-bottom:6px;">Trades on ${escapeHtml(dayRow.date)} (Ref: ${Number(dayRow.ref_used || 0).toFixed(2)} | Feed: ${escapeHtml(dayRow.opt_feed || "")})</div>` + rowsHtml;
+      box.style.display = "block";
+    }
+
+    document.querySelectorAll("input, select").forEach(el => {
+      el.addEventListener("input", () => {
+        if (el.id.startsWith("cfg") || el.id.startsWith("up")) configDirty = true;
+      });
+    });
+
+    refreshStatus();
+    setInterval(refreshStatus, 3000);
   </script>
 </body>
 </html>
