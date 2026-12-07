@@ -163,7 +163,7 @@
     }
     canvas#refChart {
       width: 100%;
-      height: 290px;
+      height: 310px;
       display: block;
     }
 
@@ -206,7 +206,6 @@
 </head>
 <body>
   <div class="container">
-    <!-- Top Bar -->
     <div class="topbar">
       <div class="brand">
         <h1>FlipCore Algo Terminal</h1>
@@ -222,10 +221,9 @@
       </div>
     </div>
 
-    <!-- Top KPIs -->
     <div class="kpi-grid">
       <div class="kpi">
-        <div class="label">Broker Margin</div>
+        <div class="label">Broker Capital / Margin</div>
         <div id="kpiMargin" class="val">₹0.00</div>
         <div id="kpiMarginSub" class="sub">Token: UNVERIFIED</div>
       </div>
@@ -251,12 +249,11 @@
       </div>
     </div>
 
-    <!-- Built-in Chart + Reference Line Indicator -->
     <div class="card">
       <div class="card-title">
-        <span>Chart & Reference Line Flip Indicator</span>
+        <span>Current Day Chart & Reference Line Flip Indicator</span>
         <span id="chartInfoBadge" class="pill warn" style="color:#fbbf24; border-color:rgba(245,158,11,0.4);">
-          Yellow Line = 1st Candle Close Ref | Close &gt; Ref = BUY CE | Close &lt; Ref = BUY PE
+          Yellow Line = Selected TF 1st Candle Close | Close &gt; Ref = BUY CE | Close &lt; Ref = BUY PE
         </span>
       </div>
       <div class="chart-box">
@@ -264,7 +261,6 @@
       </div>
     </div>
 
-    <!-- Config & Broker Section -->
     <div class="main-grid">
       <div class="card">
         <div class="card-title">
@@ -290,7 +286,13 @@
           </div>
           <div class="field">
             <label>Timeframe (Min)</label>
-            <input id="cfgTf" type="number" min="1" max="60" value="5" />
+            <select id="cfgTf">
+              <option value="1">1</option>
+              <option value="5" selected>5</option>
+              <option value="15">15</option>
+              <option value="30">30</option>
+              <option value="60">60</option>
+            </select>
           </div>
 
           <div class="field">
@@ -339,7 +341,7 @@
         </div>
 
         <div id="keyBasisNote" class="note-box">
-          1st candle close = Ref line. Close &gt; Ref buys CE on next candle open; Close &lt; Ref buys PE on next candle open. Target/MaxLoss or Manual Exit closes the day.
+          Selected timeframe 1st candle close = Ref line. Close &gt; Ref buys CE on next candle open; Close &lt; Ref buys PE on next candle open.
         </div>
       </div>
 
@@ -383,7 +385,7 @@
         </div>
 
         <div class="btn-row">
-          <button class="primary" onclick="verifyToken()">VERIFY TOKEN & MARGIN</button>
+          <button class="primary" onclick="verifyToken()">VERIFY TOKEN & CAPITAL</button>
           <button onclick="getAuthUrl()">GET LOGIN URL</button>
           <button onclick="exchangeCode()">EXCHANGE CODE</button>
         </div>
@@ -392,7 +394,6 @@
       </div>
     </div>
 
-    <!-- Backtest Section -->
     <div class="card">
       <div class="card-title">
         <span>Backtest & Daily / Monthly Report</span>
@@ -416,7 +417,7 @@
 
       <div class="field">
         <label>Optional Custom 1m CSV (date,time,open,close — leave empty to use Upstox historical)</label>
-        <textarea id="btCsvText" placeholder="2026-12-04,09:15,25560.00,25578.65&#10;2026-12-04,09:16,25578.65,25595.00"></textarea>
+        <textarea id="btCsvText" placeholder="2026-12-07,09:15,25726.90,25772.05&#10;2026-12-07,09:20,25772.05,25779.55"></textarea>
         <div class="btn-row" style="margin-top: 6px;">
           <button onclick="uploadCsv()">APPLY CSV</button>
           <button onclick="clearCsv()">CLEAR CSV</button>
@@ -471,9 +472,10 @@
   <script>
     let latestDailyRows = [];
     let configDirty = false;
+    let manualChartOverride = false;
     let currentRefLine = 25598.25;
     let currentSpot = 25598.25;
-    let currentChartTitle = "Sample Session Preview";
+    let currentChartTitle = "Current Session Live Chart";
     let currentChartCandles = [];
     let currentChartSignals = [];
 
@@ -532,7 +534,7 @@
       const dpr = window.devicePixelRatio || 1;
       const rect = canvas.getBoundingClientRect();
       const w = Math.max(300, rect.width || 600);
-      const h = rect.height || 290;
+      const h = rect.height || 310;
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
       const ctx = canvas.getContext("2d");
@@ -550,7 +552,7 @@
         signals = sample.signals;
       }
 
-      const padL = 14, padR = 72, padT = 26, padB = 26;
+      const padL = 14, padR = 76, padT = 28, padB = 26;
       const plotW = Math.max(60, w - padL - padR);
       const plotH = Math.max(60, h - padT - padB);
 
@@ -566,7 +568,6 @@
 
       const priceToY = p => padT + ((yMax - Number(p)) / (yMax - yMin || 1)) * plotH;
 
-      // Grid lines
       ctx.strokeStyle = "rgba(143, 163, 196, 0.12)";
       ctx.lineWidth = 1;
       for (let g = 0; g <= 4; g++) {
@@ -581,7 +582,6 @@
         ctx.fillText(gp.toFixed(1), w - padR + 6, gy + 3);
       }
 
-      // Yellow Reference Line
       const refY = priceToY(currentRefLine);
       ctx.strokeStyle = "#facc15";
       ctx.lineWidth = 2;
@@ -598,10 +598,9 @@
       ctx.font = "bold 10px monospace";
       ctx.fillText(Number(currentRefLine).toFixed(2), w - padR + 5, refY + 3);
 
-      // Header label on chart
       ctx.fillStyle = "#e6eefc";
       ctx.font = "bold 11px sans-serif";
-      ctx.fillText(currentChartTitle + " | Ref: " + Number(currentRefLine).toFixed(2), padL, 15);
+      ctx.fillText(currentChartTitle + " | 1st Close Ref: " + Number(currentRefLine).toFixed(2), padL, 16);
 
       const stepX = plotW / Math.max(1, candles.length);
       const candleW = Math.max(3, Math.min(14, stepX * 0.55));
@@ -638,7 +637,6 @@
         }
       });
 
-      // BUY CE / BUY PE signal tags
       (signals || []).forEach(sig => {
         const sx = timeToIdx[sig.time];
         if (sx === undefined) return;
@@ -668,7 +666,7 @@
       if (configDirty && !force) return;
       document.getElementById("cfgMode").value = c.mode || "PAPER";
       document.getElementById("cfgIndex").value = c.index || "NIFTY";
-      document.getElementById("cfgTf").value = c.timeframe_min ?? 5;
+      document.getElementById("cfgTf").value = String(c.timeframe_min ?? 5);
       document.getElementById("cfgLots").value = c.lots || 1;
       document.getElementById("cfgPrevClose").value = c.prev_close ?? 25648.45;
       document.getElementById("cfgRefLine").value = c.ref_line ?? 25598.25;
@@ -739,6 +737,12 @@
         document.getElementById("kpiPnlSub").textContent =
           "Realized: " + fmtRs(s.realized_pnl || 0) + " | Unrealized: " + fmtRs(s.unrealized_pnl || 0);
 
+        if (!manualChartOverride && Array.isArray(s.chart_candles) && s.chart_candles.length > 0) {
+          currentChartCandles = s.chart_candles;
+          currentChartSignals = s.chart_signals || [];
+          currentChartTitle = (c.index || "NIFTY") + " (" + (c.timeframe_min || 5) + "m) - " + (s.chart_date || s.active_session_date || "Today");
+        }
+
         if (s.key_basis_note) {
           document.getElementById("keyBasisNote").textContent = s.key_basis_note;
         }
@@ -760,6 +764,7 @@
     }
 
     async function saveConfig() {
+      manualChartOverride = false;
       const payload = {
         mode: document.getElementById("cfgMode").value,
         index: document.getElementById("cfgIndex").value,
@@ -795,6 +800,7 @@
     }
 
     async function verifyToken() {
+      manualChartOverride = false;
       const payload = {
         upstox_api_key: document.getElementById("upApiKey").value.trim(),
         upstox_api_secret: document.getElementById("upApiSecret").value.trim(),
@@ -811,7 +817,7 @@
       if (data.prev_close) document.getElementById("cfgPrevClose").value = data.prev_close;
       if (data.ref_line) document.getElementById("cfgRefLine").value = data.ref_line;
       await refreshStatus();
-      alert(data.valid ? ("Token Verified: " + (data.user || "")) : ("Token Check: " + (data.message || "Invalid")));
+      alert(data.valid ? ("Token Verified: " + (data.user || "") + " | Capital: " + fmtRs(data.broker_margin || 0)) : ("Token Check: " + (data.message || "Invalid")));
     }
 
     async function getAuthUrl() {
@@ -855,6 +861,7 @@
     }
 
     async function syncMarket() {
+      manualChartOverride = false;
       const res = await fetch("/api/sync-market", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -985,9 +992,10 @@
           `).join("")
         : `<tr><td colspan="6" style="color:var(--muted);">No daily rows</td></tr>`;
 
-      const targetDay = latestDailyRows.find(d => d.date === "2026-12-04") || latestDailyRows[latestDailyRows.length - 1];
-      if (targetDay) {
-        loadDayIntoChart(targetDay);
+      const latestDay = latestDailyRows[latestDailyRows.length - 1];
+      if (latestDay) {
+        manualChartOverride = true;
+        loadDayIntoChart(latestDay);
       }
       document.getElementById("dayTradeDetail").style.display = "none";
     }
@@ -1005,6 +1013,7 @@
       const dayRow = latestDailyRows[idx];
       const box = document.getElementById("dayTradeDetail");
       if (!dayRow) return;
+      manualChartOverride = true;
       loadDayIntoChart(dayRow);
 
       const tList = dayRow.trade_details || [];
@@ -1025,6 +1034,9 @@
 
     document.querySelectorAll("input, select").forEach(el => {
       el.addEventListener("input", () => {
+        if (el.id.startsWith("cfg") || el.id.startsWith("up")) configDirty = true;
+      });
+      el.addEventListener("change", () => {
         if (el.id.startsWith("cfg") || el.id.startsWith("up")) configDirty = true;
       });
     });
