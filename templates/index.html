@@ -37,6 +37,7 @@
     .field { display:flex; flex-direction:column; gap:3px; }
     .field label { font-size:11px; color:var(--muted); }
     input, select { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12px; }
+    input[readonly] { opacity:.75; cursor:not-allowed; }
     canvas#refChart { width:100%; height:300px; display:block; background:#070d19; border:1px solid var(--border); border-radius:8px; }
     .twrap { overflow:auto; max-height:220px; border:1px solid var(--border); border-radius:8px; }
     table { width:100%; border-collapse:collapse; font-size:12px; }
@@ -65,7 +66,7 @@
 
     <div class="kpis">
       <div class="card kpi"><div class="lbl">Broker Capital / Margin</div><div id="kpiMargin" class="val">₹0.00</div><div id="kpiMarginSub" class="sub">Token: UNVERIFIED</div></div>
-      <div class="card kpi"><div class="lbl">Spot / 09:15 Candle Ref</div><div id="kpiSpot" class="val">--</div><div id="kpiRef" class="sub">Ref: -- | Strike: --</div></div>
+      <div class="card kpi"><div class="lbl">Spot / Fixed Strike</div><div id="kpiSpot" class="val">--</div><div id="kpiRef" class="sub">Ref: -- | Fixed Strike: --</div></div>
       <div class="card kpi"><div class="lbl">Active Position</div><div id="kpiPos" class="val">NONE</div><div id="kpiPosSub" class="sub">Entry: -- | LTP: --</div></div>
       <div class="card kpi"><div class="lbl">Today PnL</div><div id="kpiPnl" class="val">₹0.00</div><div id="kpiPnlSub" class="sub">Realized: ₹0.00 | Unrealized: ₹0.00</div></div>
       <div class="card kpi"><div class="lbl">Backtest PnL</div><div id="kpiBtPnl" class="val">₹0.00</div><div id="kpiBtSub" class="sub">Win/Loss: 0/0 | Trades: 0</div></div>
@@ -81,7 +82,7 @@
 
     <div class="card">
       <div class="title">
-        <span>Today's Entry / Exit & Flip Tracker (CE / PE)</span>
+        <span>Today's Entry / Exit & Flip Tracker (Fixed Strike CE / PE)</span>
         <span id="flipCountPill" class="pill">Events: 0</span>
       </div>
       <div class="twrap" style="max-height:185px;">
@@ -100,7 +101,7 @@
           <div class="field"><label>Index</label><select id="cfgIndex" onchange="onIdxChange()"><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option></select></div>
           <div class="field"><label>Timeframe (Min)</label><select id="cfgTf"><option value="1">1</option><option value="5" selected>5</option><option value="15">15</option><option value="30">30</option><option value="60">60</option></select></div>
           <div class="field"><label>Lots</label><input id="cfgLots" type="number" min="1" value="1" /></div>
-          <div class="field"><label>Prev Close</label><input id="cfgPrevClose" type="number" step="0.05" value="25648.45" /></div>
+          <div class="field"><label>Prev Close (Fixed Strike Basis)</label><input id="cfgPrevClose" type="number" step="0.05" value="25698.05" /></div>
           <div class="field"><label>Ref Line (09:15 Close)</label><input id="cfgRefLine" type="number" step="0.05" value="25598.25" /></div>
           <div class="field"><label>Target Profit</label><input id="cfgTarget" type="number" step="1" value="0" /></div>
           <div class="field"><label>Max Loss</label><input id="cfgMaxLoss" type="number" step="1" value="0" /></div>
@@ -111,18 +112,25 @@
         </div>
         <div class="row">
           <button class="primary" onclick="saveCfg()">SAVE CONFIG</button>
-          <button onclick="resolveKeys()">RESOLVE OPTION KEYS</button>
+          <button onclick="resolveKeys()">RESOLVE FIXED STRIKE KEYS</button>
         </div>
-        <div id="keyBasisNote" class="note">09:15 first candle close of selected timeframe = Ref line.</div>
+        <div id="keyBasisNote" class="note">Fixed strike = round(Prev Close to 50/100). All CE/PE entries & flips use this strike only.</div>
       </div>
 
       <div class="card">
-        <div class="title"><span>Upstox API & Keys</span><span id="tokenBadge" class="pill warn">UNVERIFIED</span></div>
+        <div class="title">
+          <span>Upstox API & Keys</span>
+          <div class="row">
+            <span id="credLockBadge" class="pill live">LOCKED</span>
+            <button onclick="toggleCredLock()">UNLOCK / LOCK</button>
+            <span id="tokenBadge" class="pill warn">UNVERIFIED</span>
+          </div>
+        </div>
         <div class="fgrid">
-          <div class="field"><label>API Key</label><input id="upApiKey" type="text" /></div>
-          <div class="field"><label>API Secret</label><input id="upApiSecret" type="password" /></div>
+          <div class="field"><label>API Key</label><input id="upApiKey" type="text" readonly /></div>
+          <div class="field"><label>API Secret</label><input id="upApiSecret" type="password" readonly /></div>
           <div class="field"><label>Redirect URI</label><input id="upRedirectUri" type="text" value="https://127.0.0.1/callback" /></div>
-          <div class="field" style="grid-column:span 2;"><label>Access Token</label><input id="upAccessToken" type="password" /></div>
+          <div class="field" style="grid-column:span 2;"><label>Access Token</label><input id="upAccessToken" type="password" readonly /></div>
           <div class="field"><label>Auth Code</label><input id="upAuthCode" type="text" /></div>
           <div class="field"><label>CE Key</label><input id="cfgCeKey" type="text" /></div>
           <div class="field" style="grid-column:span 2;"><label>PE Key</label><input id="cfgPeKey" type="text" /></div>
@@ -153,13 +161,29 @@
   </div>
 
   <script>
-    let cfgDirty = false, manualChart = false;
+    let cfgDirty = false, manualChart = false, credLocked = true;
     let curRef = 25598.25, chartTitle = "09:15 Session Live Chart", chartCandles = [], chartSignals = [];
 
     const fmtRs = n => (Number(n || 0) < 0 ? "-" : "") + "₹" + Math.abs(Number(n || 0)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const setPnl = (el, v) => { el.classList.remove("pos", "neg"); if (Number(v) > 0) el.classList.add("pos"); else if (Number(v) < 0) el.classList.add("neg"); };
     const onIdxChange = () => { const m = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 }; document.getElementById("lotBadge").textContent = "Lot: " + (m[document.getElementById("cfgIndex").value] || 65); };
+
+    function applyCredLockUI(locked) {
+      credLocked = Boolean(locked);
+      ["upApiKey", "upApiSecret", "upAccessToken"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.readOnly = credLocked;
+      });
+      credLockBadge.textContent = credLocked ? "LOCKED" : "UNLOCKED";
+      credLockBadge.className = "pill " + (credLocked ? "live" : "warn");
+    }
+
+    async function toggleCredLock() {
+      const nextLock = !credLocked;
+      applyCredLockUI(nextLock);
+      await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credentials_locked: nextLock }) });
+    }
 
     function drawChart() {
       const cv = document.getElementById("refChart");
@@ -213,13 +237,18 @@
     function fillForm(c, force = false) {
       if (!c || (cfgDirty && !force)) return;
       cfgMode.value = c.mode || "PAPER"; cfgIndex.value = c.index || "NIFTY"; cfgTf.value = String(c.timeframe_min ?? 5);
-      cfgLots.value = c.lots || 1; cfgPrevClose.value = c.prev_close ?? 25648.45; cfgRefLine.value = c.ref_line ?? 25598.25;
+      cfgLots.value = c.lots || 1; cfgPrevClose.value = c.prev_close ?? 25698.05; cfgRefLine.value = c.ref_line ?? 25598.25;
       cfgTarget.value = c.target_profit ?? 0; cfgMaxLoss.value = Math.abs(Number(c.max_loss ?? 0));
       cfgInitSl.value = c.init_sl_pts ?? 0; cfgTrailStep.value = c.trail_step_pts ?? 0;
       cfgOpenTime.value = c.open_time || "09:15"; cfgCloseTime.value = c.close_time || "15:25";
-      upApiKey.value = c.upstox_api_key || ""; upRedirectUri.value = c.upstox_redirect_uri || "https://127.0.0.1/callback";
+      upRedirectUri.value = c.upstox_redirect_uri || "https://127.0.0.1/callback";
       cfgCeKey.value = c.ce_instrument_key || ""; cfgPeKey.value = c.pe_instrument_key || "";
       lotBadge.textContent = "Lot: " + (c.lot_size || 65);
+      applyCredLockUI(c.credentials_locked !== undefined ? c.credentials_locked : true);
+      if (!credLocked) {
+        if (c.upstox_api_key && !upApiKey.value) upApiKey.value = c.upstox_api_key;
+        if (c.upstox_access_token && !upAccessToken.value) upAccessToken.value = c.upstox_access_token;
+      }
     }
 
     async function refreshStatus() {
@@ -239,8 +268,8 @@
         curRef = Number(c.ref_line || 25598.25);
         const spot = Number(s.index_ltp || curRef);
         kpiSpot.textContent = spot.toFixed(2);
-        kpiRef.textContent = `Ref: ${curRef.toFixed(2)} | Strike: ${s.fixed_strike || "--"}`;
-        kpiPos.textContent = s.position || "NONE";
+        kpiRef.textContent = `Ref: ${curRef.toFixed(2)} | Fixed Strike: ${s.fixed_strike || "--"}`;
+        kpiPos.textContent = s.active_contract || s.position || "NONE";
         kpiPosSub.textContent = `Entry: ${Number(s.entry_price || 0).toFixed(2)} | LTP: ${Number(s.current_option_ltp || 0).toFixed(2)}`;
 
         const tot = Number(s.total_pnl || 0);
@@ -272,22 +301,31 @@
       manualChart = false;
       const payload = {
         mode: cfgMode.value, index: cfgIndex.value, timeframe_min: Number(cfgTf.value || 5),
-        lots: Number(cfgLots.value || 1), prev_close: Number(cfgPrevClose.value || 25648.45),
+        lots: Number(cfgLots.value || 1), prev_close: Number(cfgPrevClose.value || 25698.05),
         ref_line: Number(cfgRefLine.value || 25598.25), target_profit: Number(cfgTarget.value || 0),
         max_loss: Number(cfgMaxLoss.value || 0), init_sl_pts: Number(cfgInitSl.value || 0),
         trail_step_pts: Number(cfgTrailStep.value || 0), open_time: cfgOpenTime.value, close_time: cfgCloseTime.value,
-        upstox_api_key: upApiKey.value.trim(), upstox_api_secret: upApiSecret.value.trim(),
         upstox_redirect_uri: upRedirectUri.value.trim(), ce_instrument_key: cfgCeKey.value.trim(),
-        pe_instrument_key: cfgPeKey.value.trim(), manual_locked: false,
+        pe_instrument_key: cfgPeKey.value.trim(), manual_locked: false, credentials_locked: credLocked,
       };
-      if (upAccessToken.value.trim()) payload.upstox_access_token = upAccessToken.value.trim();
+      if (!credLocked) {
+        if (upApiKey.value.trim()) payload.upstox_api_key = upApiKey.value.trim();
+        if (upApiSecret.value.trim()) payload.upstox_api_secret = upApiSecret.value.trim();
+        if (upAccessToken.value.trim()) payload.upstox_access_token = upAccessToken.value.trim();
+      }
       const d = await (await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).json();
       cfgDirty = false; fillForm(d.config, true); await refreshStatus();
     }
 
     async function verifyToken() {
       manualChart = false;
-      const d = await (await fetch("/api/verify-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upstox_api_key: upApiKey.value.trim(), upstox_api_secret: upApiSecret.value.trim(), upstox_access_token: upAccessToken.value.trim() }) })).json();
+      const payload = { credentials_locked: credLocked };
+      if (!credLocked) {
+        payload.upstox_api_key = upApiKey.value.trim();
+        payload.upstox_api_secret = upApiSecret.value.trim();
+        payload.upstox_access_token = upAccessToken.value.trim();
+      }
+      const d = await (await fetch("/api/verify-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).json();
       if (d.ce_instrument_key) cfgCeKey.value = d.ce_instrument_key;
       if (d.pe_instrument_key) cfgPeKey.value = d.pe_instrument_key;
       if (d.ref_line) cfgRefLine.value = d.ref_line;
@@ -297,7 +335,7 @@
 
     async function syncMarket() {
       manualChart = false;
-      const d = await (await fetch("/api/sync-market", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: cfgIndex.value, upstox_access_token: upAccessToken.value.trim() }) })).json();
+      const d = await (await fetch("/api/sync-market", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: cfgIndex.value }) })).json();
       if (d.ref_line) cfgRefLine.value = d.ref_line;
       if (d.ce_instrument_key) cfgCeKey.value = d.ce_instrument_key;
       if (d.pe_instrument_key) cfgPeKey.value = d.pe_instrument_key;
@@ -305,7 +343,7 @@
     }
 
     async function resolveKeys() {
-      const d = await (await fetch("/api/resolve-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: cfgIndex.value, prev_close: Number(cfgPrevClose.value || 25648.45), upstox_access_token: upAccessToken.value.trim() }) })).json();
+      const d = await (await fetch("/api/resolve-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: cfgIndex.value, prev_close: Number(cfgPrevClose.value || 25698.05) }) })).json();
       if (d.ce_instrument_key) cfgCeKey.value = d.ce_instrument_key;
       if (d.pe_instrument_key) cfgPeKey.value = d.pe_instrument_key;
       await refreshStatus();
@@ -318,7 +356,7 @@
 
     async function exchangeCode() {
       const d = await (await fetch("/api/upstox/exchange-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: upAuthCode.value.trim(), upstox_api_key: upApiKey.value.trim(), upstox_api_secret: upApiSecret.value.trim(), upstox_redirect_uri: upRedirectUri.value.trim() }) })).json();
-      if (d.ok && d.access_token) { upAccessToken.value = d.access_token; await refreshStatus(); alert("Token updated!"); }
+      if (d.ok && d.access_token) { upAccessToken.value = d.access_token; await refreshStatus(); alert("Token updated & locked!"); }
     }
 
     async function sendCtrl(cmd) {
@@ -332,7 +370,7 @@
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           index: cfgIndex.value, timeframe_min: Number(cfgTf.value || 5), lots: Number(cfgLots.value || 1),
-          prev_close: Number(cfgPrevClose.value || 25648.45), ref_line: Number(cfgRefLine.value || 25598.25),
+          prev_close: Number(cfgPrevClose.value || 25698.05), ref_line: Number(cfgRefLine.value || 25598.25),
           target_profit: Number(cfgTarget.value || 0), max_loss: Number(cfgMaxLoss.value || 0),
           init_sl_pts: Number(cfgInitSl.value || 0), trail_step_pts: Number(cfgTrailStep.value || 0),
           days: Number(btDays.value || 20), use_day_first_candle_ref: btFirstCandleRef.checked, deduct_charges: btDeductCharges.checked,
