@@ -36,13 +36,13 @@
     @media (max-width:600px) { .fgrid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
     .field { display:flex; flex-direction:column; gap:3px; }
     .field label { font-size:11px; color:var(--muted); }
-    input, select, textarea { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12px; }
-    canvas#refChart { width:100%; height:290px; display:block; background:#070d19; border:1px solid var(--border); border-radius:8px; }
-    .twrap { overflow:auto; max-height:240px; border:1px solid var(--border); border-radius:8px; }
+    input, select { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12px; }
+    canvas#refChart { width:100%; height:300px; display:block; background:#070d19; border:1px solid var(--border); border-radius:8px; }
+    .twrap { overflow:auto; max-height:220px; border:1px solid var(--border); border-radius:8px; }
     table { width:100%; border-collapse:collapse; font-size:12px; }
     th, td { padding:6px 8px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
     th { background:var(--panel2); color:var(--muted); position:sticky; top:0; }
-    .logs { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px; max-height:140px; overflow:auto; font-family:monospace; font-size:11px; color:#b7c8e6; }
+    .logs { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px; max-height:135px; overflow:auto; font-family:monospace; font-size:11px; color:#b7c8e6; }
     .note { background:var(--panel2); border:1px dashed var(--border); border-radius:7px; padding:7px 9px; font-size:11px; color:var(--muted); }
   </style>
 </head>
@@ -59,13 +59,13 @@
         <button class="success" onclick="sendCtrl('start')">START</button>
         <button class="danger" onclick="sendCtrl('stop')">STOP & EXIT DAY</button>
         <button onclick="sendCtrl('reset')">RESET</button>
-        <button onclick="syncMarket()">SYNC TODAY REF & KEYS</button>
+        <button onclick="syncMarket()">SYNC 09:15 REF & KEYS</button>
       </div>
     </div>
 
     <div class="kpis">
       <div class="card kpi"><div class="lbl">Broker Capital / Margin</div><div id="kpiMargin" class="val">₹0.00</div><div id="kpiMarginSub" class="sub">Token: UNVERIFIED</div></div>
-      <div class="card kpi"><div class="lbl">Spot / 1st Candle Ref</div><div id="kpiSpot" class="val">--</div><div id="kpiRef" class="sub">Ref: -- | Strike: --</div></div>
+      <div class="card kpi"><div class="lbl">Spot / 09:15 Candle Ref</div><div id="kpiSpot" class="val">--</div><div id="kpiRef" class="sub">Ref: -- | Strike: --</div></div>
       <div class="card kpi"><div class="lbl">Active Position</div><div id="kpiPos" class="val">NONE</div><div id="kpiPosSub" class="sub">Entry: -- | LTP: --</div></div>
       <div class="card kpi"><div class="lbl">Today PnL</div><div id="kpiPnl" class="val">₹0.00</div><div id="kpiPnlSub" class="sub">Realized: ₹0.00 | Unrealized: ₹0.00</div></div>
       <div class="card kpi"><div class="lbl">Backtest PnL</div><div id="kpiBtPnl" class="val">₹0.00</div><div id="kpiBtSub" class="sub">Win/Loss: 0/0 | Trades: 0</div></div>
@@ -73,8 +73,8 @@
 
     <div class="card">
       <div class="title">
-        <span>Current Day Live Chart & Reference Line Flip</span>
-        <span class="pill warn">Yellow = Selected TF 1st Candle Close | &gt; Ref = BUY CE | &lt; Ref = BUY PE</span>
+        <span>09:15 Session Live Chart & Reference Line Flip</span>
+        <span class="pill warn">Yellow = 09:15 1st Candle Close | &gt; Ref = BUY CE | &lt; Ref = BUY PE</span>
       </div>
       <canvas id="refChart"></canvas>
     </div>
@@ -84,14 +84,10 @@
         <span>Today's Entry / Exit & Flip Tracker (CE / PE)</span>
         <span id="flipCountPill" class="pill">Events: 0</span>
       </div>
-      <div class="twrap" style="max-height:190px;">
+      <div class="twrap" style="max-height:185px;">
         <table>
-          <thead>
-            <tr><th>Time</th><th>Action</th><th>Contract</th><th>Entry Price</th><th>Exit Price</th><th>PnL</th><th>Note</th></tr>
-          </thead>
-          <tbody id="todayTradesBody">
-            <tr><td colspan="7" style="color:var(--muted);">No entries/flips yet today</td></tr>
-          </tbody>
+          <thead><tr><th>Time</th><th>Action</th><th>Contract</th><th>Entry Price</th><th>Exit Price</th><th>PnL</th><th>Note</th></tr></thead>
+          <tbody id="todayTradesBody"><tr><td colspan="7" style="color:var(--muted);">No entries/flips yet today</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -105,7 +101,7 @@
           <div class="field"><label>Timeframe (Min)</label><select id="cfgTf"><option value="1">1</option><option value="5" selected>5</option><option value="15">15</option><option value="30">30</option><option value="60">60</option></select></div>
           <div class="field"><label>Lots</label><input id="cfgLots" type="number" min="1" value="1" /></div>
           <div class="field"><label>Prev Close</label><input id="cfgPrevClose" type="number" step="0.05" value="25648.45" /></div>
-          <div class="field"><label>Ref Line (1st Close)</label><input id="cfgRefLine" type="number" step="0.05" value="25598.25" /></div>
+          <div class="field"><label>Ref Line (09:15 Close)</label><input id="cfgRefLine" type="number" step="0.05" value="25598.25" /></div>
           <div class="field"><label>Target Profit</label><input id="cfgTarget" type="number" step="1" value="0" /></div>
           <div class="field"><label>Max Loss</label><input id="cfgMaxLoss" type="number" step="1" value="0" /></div>
           <div class="field"><label>Init SL Pts</label><input id="cfgInitSl" type="number" step="0.5" value="0" /></div>
@@ -114,10 +110,10 @@
           <div class="field"><label>Exit Time</label><input id="cfgCloseTime" type="text" value="15:25" /></div>
         </div>
         <div class="row">
-          <button class="primary" onclick="saveCfg()">SAVE & LOCK CONFIG</button>
+          <button class="primary" onclick="saveCfg()">SAVE CONFIG</button>
           <button onclick="resolveKeys()">RESOLVE OPTION KEYS</button>
         </div>
-        <div id="keyBasisNote" class="note">Selected timeframe 1st candle close = Ref line.</div>
+        <div id="keyBasisNote" class="note">09:15 first candle close of selected timeframe = Ref line.</div>
       </div>
 
       <div class="card">
@@ -144,7 +140,7 @@
       <div class="title"><span>Backtest Report</span><span id="btSourceBadge" class="pill">SOURCE: --</span></div>
       <div class="row">
         <div class="field" style="width:120px;"><label>Days</label><input id="btDays" type="number" min="1" max="365" value="20" /></div>
-        <label style="display:flex;gap:5px;align-items:center;font-size:12px;"><input id="btFirstCandleRef" type="checkbox" checked /> 1st Candle Close Ref</label>
+        <label style="display:flex;gap:5px;align-items:center;font-size:12px;"><input id="btFirstCandleRef" type="checkbox" checked /> 09:15 1st Candle Close Ref</label>
         <label style="display:flex;gap:5px;align-items:center;font-size:12px;"><input id="btDeductCharges" type="checkbox" /> Deduct Charges</label>
         <button class="primary" onclick="runBt()">RUN BACKTEST</button>
       </div>
@@ -158,7 +154,7 @@
 
   <script>
     let cfgDirty = false, manualChart = false;
-    let curRef = 25598.25, chartTitle = "Current Session Live Chart", chartCandles = [], chartSignals = [];
+    let curRef = 25598.25, chartTitle = "09:15 Session Live Chart", chartCandles = [], chartSignals = [];
 
     const fmtRs = n => (Number(n || 0) < 0 ? "-" : "") + "₹" + Math.abs(Number(n || 0)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -169,18 +165,14 @@
       const cv = document.getElementById("refChart");
       if (!cv) return;
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(280, cv.clientWidth || 600), h = cv.clientHeight || 290;
+      const w = Math.max(280, cv.clientWidth || 600), h = cv.clientHeight || 300;
       cv.width = w * dpr; cv.height = h * dpr;
       const ctx = cv.getContext("2d");
       ctx.save(); ctx.scale(dpr, dpr);
       ctx.fillStyle = "#070d19"; ctx.fillRect(0, 0, w, h);
 
-      const cs = chartCandles.length ? chartCandles : [
-        { time: "09:15", open: curRef - 10, high: curRef + 5, low: curRef - 15, close: curRef },
-        { time: "09:20", open: curRef, high: curRef + 25, low: curRef - 4, close: curRef + 20 },
-        { time: "09:25", open: curRef + 20, high: curRef + 35, low: curRef - 18, close: curRef - 12 },
-      ];
-      const padL = 12, padR = 72, padT = 26, padB = 24;
+      const cs = chartCandles.length ? chartCandles : [{ time: "09:15", open: curRef - 8, high: curRef + 6, low: curRef - 12, close: curRef }];
+      const padL = 12, padR = 74, padT = 26, padB = 24;
       const pw = Math.max(50, w - padL - padR), ph = Math.max(50, h - padT - padB);
       let minP = curRef, maxP = curRef;
       cs.forEach(c => { minP = Math.min(minP, Number(c.low ?? c.close)); maxP = Math.max(maxP, Number(c.high ?? c.close)); });
@@ -195,9 +187,9 @@
       ctx.fillStyle = "#070d19"; ctx.font = "bold 10px monospace"; ctx.fillText(Number(curRef).toFixed(2), w - padR + 4, yRef + 3);
 
       ctx.fillStyle = "#e6eefc"; ctx.font = "bold 11px sans-serif";
-      ctx.fillText(`${chartTitle} | Ref: ${Number(curRef).toFixed(2)}`, padL, 15);
+      ctx.fillText(`${chartTitle} | 09:15 Ref: ${Number(curRef).toFixed(2)}`, padL, 15);
 
-      const stepX = pw / Math.max(1, cs.length), cw = Math.max(3, Math.min(14, stepX * 0.55)), xMap = {};
+      const stepX = pw / Math.max(1, cs.length), cw = Math.max(2.5, Math.min(12, stepX * 0.6)), xMap = {};
       cs.forEach((c, i) => {
         const cx = padL + i * stepX + stepX * 0.5;
         xMap[c.time] = cx;
@@ -286,7 +278,7 @@
         trail_step_pts: Number(cfgTrailStep.value || 0), open_time: cfgOpenTime.value, close_time: cfgCloseTime.value,
         upstox_api_key: upApiKey.value.trim(), upstox_api_secret: upApiSecret.value.trim(),
         upstox_redirect_uri: upRedirectUri.value.trim(), ce_instrument_key: cfgCeKey.value.trim(),
-        pe_instrument_key: cfgPeKey.value.trim(), manual_locked: true,
+        pe_instrument_key: cfgPeKey.value.trim(), manual_locked: false,
       };
       if (upAccessToken.value.trim()) payload.upstox_access_token = upAccessToken.value.trim();
       const d = await (await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).json();
@@ -353,7 +345,7 @@
       btMetrics.textContent = `Sharpe: ${Number(d.sharpe_ratio || 0).toFixed(2)} | Expectancy: ${fmtRs(d.expectancy || 0)} | Max Profit: ${fmtRs(d.max_profit || 0)} | Max Loss: ${fmtRs(d.max_loss_metric || 0)}`;
       monthlyBody.innerHTML = (d.monthly || []).map(m => `<tr><td>${esc(m.month)}</td><td>${m.trades}</td><td>${m.win_days}W/${m.loss_days}L</td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.pnl)}</td><td class="${m.cum_pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.cum_pnl)}</td></tr>`).join("");
       const rows = d.daily || [];
-      dailyBody.innerHTML = rows.map((r, i) => `<tr style="cursor:pointer" onclick='pickDay(${JSON.stringify(r)})'><td>${esc(r.date)}</td><td>${esc(r.strike_used)}</td><td>${Number(r.ref_used).toFixed(2)}</td><td>${r.trades}</td><td class="${r.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(r.pnl)}</td><td>${esc(r.exit_reason)}</td></tr>`).join("");
+      dailyBody.innerHTML = rows.map(r => `<tr style="cursor:pointer" onclick='pickDay(${JSON.stringify(r)})'><td>${esc(r.date)}</td><td>${esc(r.strike_used)}</td><td>${Number(r.ref_used).toFixed(2)}</td><td>${r.trades}</td><td class="${r.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(r.pnl)}</td><td>${esc(r.exit_reason)}</td></tr>`).join("");
     }
 
     function pickDay(r) {
