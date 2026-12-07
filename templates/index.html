@@ -38,7 +38,7 @@
     .field label { font-size:11px; color:var(--muted); }
     input, select { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12px; }
     input[readonly] { opacity:.75; cursor:not-allowed; }
-    canvas#refChart { width:100%; height:300px; display:block; background:#070d19; border:1px solid var(--border); border-radius:8px; }
+    canvas#refChart { width:100%; height:290px; display:block; background:#070d19; border:1px solid var(--border); border-radius:8px; }
     .twrap { overflow:auto; max-height:220px; border:1px solid var(--border); border-radius:8px; }
     table { width:100%; border-collapse:collapse; font-size:12px; }
     th, td { padding:6px 8px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
@@ -85,7 +85,7 @@
         <span>Today's Entry / Exit & Flip Tracker (Fixed Strike CE / PE)</span>
         <span id="flipCountPill" class="pill">Events: 0</span>
       </div>
-      <div class="twrap" style="max-height:185px;">
+      <div class="twrap" style="max-height:175px;">
         <table>
           <thead><tr><th>Time</th><th>Action</th><th>Contract</th><th>Entry Price</th><th>Exit Price</th><th>PnL</th><th>Note</th></tr></thead>
           <tbody id="todayTradesBody"><tr><td colspan="7" style="color:var(--muted);">No entries/flips yet today</td></tr></tbody>
@@ -114,7 +114,7 @@
           <button class="primary" onclick="saveCfg()">SAVE CONFIG</button>
           <button onclick="resolveKeys()">RESOLVE FIXED STRIKE KEYS</button>
         </div>
-        <div id="keyBasisNote" class="note">Fixed strike = round(Prev Close to 50/100). All CE/PE entries & flips use this strike only.</div>
+        <div id="keyBasisNote" class="note">Live/Paper uses round(Prev Close). Backtest uses each day's own previous-day close strike.</div>
       </div>
 
       <div class="card">
@@ -145,7 +145,7 @@
     </div>
 
     <div class="card">
-      <div class="title"><span>Backtest Report</span><span id="btSourceBadge" class="pill">SOURCE: --</span></div>
+      <div class="title"><span>Backtest Report (Per-Day Prev Close Strike)</span><span id="btSourceBadge" class="pill">SOURCE: --</span></div>
       <div class="row">
         <div class="field" style="width:120px;"><label>Days</label><input id="btDays" type="number" min="1" max="365" value="20" /></div>
         <label style="display:flex;gap:5px;align-items:center;font-size:12px;"><input id="btFirstCandleRef" type="checkbox" checked /> 09:15 1st Candle Close Ref</label>
@@ -155,7 +155,19 @@
       <div id="btMetrics" class="note">Sharpe: 0.00 | Expectancy: ₹0.00 | Max Profit: ₹0.00 | Max Loss: ₹0.00</div>
       <div class="grid2">
         <div class="twrap"><table><thead><tr><th>Month</th><th>Trades</th><th>W/L</th><th>PnL</th><th>Cum</th></tr></thead><tbody id="monthlyBody"></tbody></table></div>
-        <div class="twrap"><table><thead><tr><th>Date</th><th>Strike</th><th>Ref</th><th>Trades</th><th>PnL</th><th>Reason</th></tr></thead><tbody id="dailyBody"></tbody></table></div>
+        <div class="twrap"><table><thead><tr><th>Date</th><th>Day Strike</th><th>Ref</th><th>Trades</th><th>PnL</th><th>Reason</th></tr></thead><tbody id="dailyBody"></tbody></table></div>
+      </div>
+      <div class="card" style="background:var(--panel2);">
+        <div class="title">
+          <span id="selectedDayTitle">Selected Day Trade Details (Click any Date row above)</span>
+          <span id="selectedDaySummary" class="pill">Trades: 0</span>
+        </div>
+        <div class="twrap" style="max-height:190px;">
+          <table>
+            <thead><tr><th>#</th><th>Contract</th><th>Entry Time</th><th>Entry Price</th><th>Exit Time</th><th>Exit Price</th><th>PnL</th><th>Reason</th></tr></thead>
+            <tbody id="dayTradesBody"><tr><td colspan="8" style="color:var(--muted);">Click a date in the Daily table to inspect entries, flips, exits, and PnL</td></tr></tbody>
+          </table>
+        </div>
       </div>
     </div>
   </div>
@@ -163,6 +175,7 @@
   <script>
     let cfgDirty = false, manualChart = false, credLocked = true;
     let curRef = 25598.25, chartTitle = "09:15 Session Live Chart", chartCandles = [], chartSignals = [];
+    let btDailyCache = [];
 
     const fmtRs = n => (Number(n || 0) < 0 ? "-" : "") + "₹" + Math.abs(Number(n || 0)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -171,10 +184,7 @@
 
     function applyCredLockUI(locked) {
       credLocked = Boolean(locked);
-      ["upApiKey", "upApiSecret", "upAccessToken"].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.readOnly = credLocked;
-      });
+      ["upApiKey", "upApiSecret", "upAccessToken"].forEach(id => { const el = document.getElementById(id); if (el) el.readOnly = credLocked; });
       credLockBadge.textContent = credLocked ? "LOCKED" : "UNLOCKED";
       credLockBadge.className = "pill " + (credLocked ? "live" : "warn");
     }
@@ -189,7 +199,7 @@
       const cv = document.getElementById("refChart");
       if (!cv) return;
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(280, cv.clientWidth || 600), h = cv.clientHeight || 300;
+      const w = Math.max(280, cv.clientWidth || 600), h = cv.clientHeight || 290;
       cv.width = w * dpr; cv.height = h * dpr;
       const ctx = cv.getContext("2d");
       ctx.save(); ctx.scale(dpr, dpr);
@@ -365,6 +375,24 @@
       await refreshStatus();
     }
 
+    function renderSelectedDayTrades(r) {
+      if (!r) return;
+      const details = r.trade_details || [];
+      selectedDayTitle.textContent = `Day Breakdown: ${r.date} | Strike ${r.strike_used} (PrevClose ${Number(r.prev_close_used || 0).toFixed(2)}) | Ref ${Number(r.ref_used || 0).toFixed(2)}`;
+      selectedDaySummary.textContent = `Trades: ${details.length} | Day PnL: ${fmtRs(r.pnl || 0)}`;
+      dayTradesBody.innerHTML = details.length ? details.map((t, idx_t) => `
+        <tr>
+          <td>${idx_t + 1}</td>
+          <td><b>${esc(t.contract || t.strike)}</b></td>
+          <td>${esc(t.entry_time)}</td>
+          <td>${Number(t.entry_price || 0).toFixed(2)}</td>
+          <td>${esc(t.exit_time)}</td>
+          <td>${Number(t.exit_price || 0).toFixed(2)}</td>
+          <td class="${Number(t.pnl || 0) >= 0 ? 'pos' : 'neg'}">${fmtRs(t.pnl || 0)}</td>
+          <td>${esc(t.reason)}</td>
+        </tr>`).join("") : `<tr><td colspan="8" style="color:var(--muted);">No trades executed on ${esc(r.date)}</td></tr>`;
+    }
+
     async function runBt() {
       const d = await (await fetch("/api/backtest", {
         method: "POST", headers: { "Content-Type": "application/json" },
@@ -382,14 +410,26 @@
       kpiBtSub.textContent = `Win/Loss: ${d.win_days || 0}/${d.loss_days || 0} | Trades: ${d.total_trades || 0}`;
       btMetrics.textContent = `Sharpe: ${Number(d.sharpe_ratio || 0).toFixed(2)} | Expectancy: ${fmtRs(d.expectancy || 0)} | Max Profit: ${fmtRs(d.max_profit || 0)} | Max Loss: ${fmtRs(d.max_loss_metric || 0)}`;
       monthlyBody.innerHTML = (d.monthly || []).map(m => `<tr><td>${esc(m.month)}</td><td>${m.trades}</td><td>${m.win_days}W/${m.loss_days}L</td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.pnl)}</td><td class="${m.cum_pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.cum_pnl)}</td></tr>`).join("");
-      const rows = d.daily || [];
-      dailyBody.innerHTML = rows.map(r => `<tr style="cursor:pointer" onclick='pickDay(${JSON.stringify(r)})'><td>${esc(r.date)}</td><td>${esc(r.strike_used)}</td><td>${Number(r.ref_used).toFixed(2)}</td><td>${r.trades}</td><td class="${r.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(r.pnl)}</td><td>${esc(r.exit_reason)}</td></tr>`).join("");
+
+      btDailyCache = d.daily || [];
+      dailyBody.innerHTML = btDailyCache.map((r, i) => `
+        <tr style="cursor:pointer" onclick="pickDayByIndex(${i})">
+          <td><u>${esc(r.date)}</u></td><td>${esc(r.strike_used)}</td><td>${Number(r.ref_used).toFixed(2)}</td>
+          <td>${r.trades}</td><td class="${r.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(r.pnl)}</td><td>${esc(r.exit_reason)}</td>
+        </tr>`).join("");
+      if (btDailyCache.length) pickDayByIndex(btDailyCache.length - 1);
     }
 
-    function pickDay(r) {
-      manualChart = true; curRef = Number(r.ref_used || curRef);
-      chartCandles = r.candles || []; chartSignals = r.signals || [];
-      chartTitle = `${cfgIndex.value} (${cfgTf.value}m) - ${r.date}`; drawChart();
+    function pickDayByIndex(idx_i) {
+      const r = btDailyCache[idx_i];
+      if (!r) return;
+      manualChart = true;
+      curRef = Number(r.ref_used || curRef);
+      chartCandles = r.candles || [];
+      chartSignals = r.signals || [];
+      chartTitle = `${cfgIndex.value} (${cfgTf.value}m) - ${r.date} [Strike ${r.strike_used}]`;
+      drawChart();
+      renderSelectedDayTrades(r);
     }
 
     document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", () => { if (el.id.startsWith("cfg") || el.id.startsWith("up")) cfgDirty = true; }));
