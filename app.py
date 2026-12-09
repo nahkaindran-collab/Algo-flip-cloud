@@ -43,6 +43,7 @@ cfg = {
     "upstox_access_token": os.environ.get("UPSTOX_ACCESS_TOKEN", ""),
     "ce_instrument_key": "",
     "pe_instrument_key": "",
+    "active_expiry": "",
 }
 
 st = {
@@ -53,6 +54,7 @@ st = {
     "active_session_date": "",
     "key_basis_note": "",
     "fixed_strike": 25700,
+    "active_expiry": "",
     "broker_margin": 0.0,
     "broker_margin_status": "READY",
     "position": None,
@@ -132,6 +134,25 @@ def get_lot_size(idx):
 def get_rounded_strike(price_val, idx):
     step = STRIKE_STEPS[norm_idx(idx)]
     return int(round(float(price_val) / step) * step)
+
+
+def format_expiry_label(exp_str):
+    if not exp_str:
+        return ""
+    try:
+        dt = datetime.strptime(str(exp_str)[:10], "%Y-%m-%d").date()
+        day = dt.day
+        suffix = "th" if 11 <= day <= 13 else {1: "st", 2: "nd", 3: "rd"}.get(day % 10, "th")
+        return f"{day}{suffix} {dt.strftime('%b').upper()}"
+    except Exception:
+        return str(exp_str)
+
+
+def format_contract_name(idx, exp_str, strike_v, side_v):
+    exp_lbl = format_expiry_label(exp_str)
+    if exp_lbl:
+        return f"{norm_idx(idx)} {exp_lbl} {int(strike_v)} {side_v}"
+    return f"{int(strike_v)}{side_v}"
 
 
 def _num(v):
@@ -353,9 +374,10 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
             candidates.append((exp_dt, side, r))
 
     if not candidates:
-        return {"ok": False, "error": f"No contract for {idx} {int(strike_num)}", "lot_size": get_lot_size(idx)}
+        return {"ok": False, "error": f"No contract for {idx} {int(strike_num)}", "lot_size": get_lot_size(idx), "expiry": ""}
 
     chosen_exp = min(x[0] for x in candidates)
+    exp_str = chosen_exp.strftime("%Y-%m-%d")
     ce_row = next((x[2] for x in candidates if x[0] == chosen_exp and x[1] == "CE"), None)
     pe_row = next((x[2] for x in candidates if x[0] == chosen_exp and x[1] == "PE"), None)
     ce_key = (ce_row.get("instrument_key") or "").strip() if ce_row else ""
@@ -370,12 +392,14 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True):
     if apply_to_cfg:
         LOT_SIZES[idx] = pulled_lot
         cfg["lot_size"] = pulled_lot
+        cfg["active_expiry"] = exp_str
+        st["active_expiry"] = exp_str
         if ce_key:
             cfg["ce_instrument_key"] = ce_key
         if pe_key:
             cfg["pe_instrument_key"] = pe_key
 
-    return {"ok": bool(ce_key or pe_key), "expiry": chosen_exp.strftime("%Y-%m-%d"), "lot_size": pulled_lot, "ce_instrument_key": ce_key, "pe_instrument_key": pe_key}
+    return {"ok": bool(ce_key or pe_key), "expiry": exp_str, "lot_size": pulled_lot, "ce_instrument_key": ce_key, "pe_instrument_key": pe_key}
 
 
 def _parse_upstox_candles(raw_candles):
@@ -583,13 +607,14 @@ def refresh_current_day_chart(force=False, update_ref=False):
         first_close = round(float(res_bars[0]["close"]), 2)
         if update_ref or not cfg.get("manual_locked"):
             cfg["ref_line"] = first_close
+        exp_lbl = format_expiry_label(cfg.get("active_expiry") or st.get("active_expiry"))
         st["chart_date"] = today_s
         st["active_session_date"] = today_s
         st["chart_candles"] = res_bars
         st["chart_signals"] = _compute_signals(res_bars, float(cfg.get("ref_line") or first_close))
         st["key_basis_note"] = (
             f"Session {today_s} | {tf_min}m 09:15 Close Ref {float(cfg['ref_line']):.2f} | "
-            f"Ready Strike {st['fixed_strike']} (CE + PE Buy-Only)"
+            f"Expiry {exp_lbl or 'Current'} Strike {st['fixed_strike']} (CE + PE Buy-Only)"
         )
 
 
@@ -617,17 +642,18 @@ def sync_ref(idx, session_date_str=None):
     st["active_session_date"] = today_s
     st["data_source"] = "UPSTOX_API" if cfg.get("upstox_access_token") else "UPSTOX_NO_TOKEN"
 
-    refresh_current_day_chart(force=True, update_ref=not cfg.get("manual_locked"))
     try:
         resolve_option_keys(idx, st["fixed_strike"], ref_date=ist_now().date(), apply_to_cfg=True)
     except Exception:
         pass
+    refresh_current_day_chart(force=True, update_ref=not cfg.get("manual_locked"))
 
-    add_log(f"{idx} Sync -> PrevClose={float(cfg['prev_close']):.2f} => Strike={st['fixed_strike']} | Ref={float(cfg['ref_line']):.2f}")
+    add_log(f"{idx} Sync -> PrevClose={float(cfg['prev_close']):.2f} => Expiry={cfg.get('active_expiry')} Strike={st['fixed_strike']} | Ref={float(cfg['ref_line']):.2f}")
     return {
         "prev_close": round(float(cfg["prev_close"]), 2),
         "ref_line": round(float(cfg["ref_line"]), 2),
         "strike": st["fixed_strike"],
+        "expiry": cfg.get("active_expiry", ""),
         "lot_size": cfg["lot_size"],
         "source": st["data_source"],
         "ce_instrument_key": cfg["ce_instrument_key"],
@@ -694,6 +720,7 @@ def step_engine_if_due():
         ce_k = (cfg.get("ce_instrument_key") or "").strip()
         pe_k = (cfg.get("pe_instrument_key") or "").strip()
         fixed_st = int(st["fixed_strike"])
+        exp_s = cfg.get("active_expiry") or st.get("active_expiry") or ""
 
         ltp_map = fetch_upstox_ltp_map([k for k in (idx_key, ce_k, pe_k) if k], tok) if tok else {}
         live_spot = ltp_map.get(idx_key)
@@ -722,11 +749,11 @@ def step_engine_if_due():
             if opt_p is not None and float(opt_p) > 0:
                 st["pending_side"] = None
                 new_entry_px = round(float(opt_p), 2)
-                new_contract = f"{fixed_st}{side}"
+                new_contract = format_contract_name(idx_now, exp_s, fixed_st, side)
 
                 if st["position"] and st["position"] != side:
                     prev_side = st["position"]
-                    prev_contract = st.get("active_contract") or f"{fixed_st}{prev_side}"
+                    prev_contract = st.get("active_contract") or format_contract_name(idx_now, exp_s, fixed_st, prev_side)
                     prev_entry_px = round(float(st["entry_price"]), 2)
                     prev_exit_px = round(float(st.get("current_option_ltp") or prev_entry_px), 2)
                     leg_pnl = round((prev_exit_px - prev_entry_px) * qty, 2)
@@ -761,7 +788,7 @@ def step_engine_if_due():
                 st["trail_sl_price"] = new_sl
             if st["trail_sl_price"] > 0 and cur_px <= st["trail_sl_price"]:
                 ex_side = st["position"]
-                ex_contract = st.get("active_contract") or f"{fixed_st}{ex_side}"
+                ex_contract = st.get("active_contract") or format_contract_name(idx_now, exp_s, fixed_st, ex_side)
                 ex_entry = round(float(st["entry_price"]), 2)
                 ex_px = round(float(st["trail_sl_price"]), 2)
                 leg_pnl = round((ex_px - ex_entry) * qty, 2)
@@ -792,7 +819,7 @@ def step_engine_if_due():
         if hit_tgt or hit_ml or hit_trail:
             if st["position"] in ("CE", "PE"):
                 ex_side = st["position"]
-                ex_contract = st.get("active_contract") or f"{fixed_st}{ex_side}"
+                ex_contract = st.get("active_contract") or format_contract_name(idx_now, exp_s, fixed_st, ex_side)
                 ex_entry = round(float(st["entry_price"]), 2)
                 raw_px = float(st.get("current_option_ltp") or ex_entry)
                 if hit_tgt:
@@ -914,7 +941,8 @@ def _get_leg_bar(tm_s, by_time, ordered):
     return best if best is not None else ordered[0]
 
 
-def _backtest_single_day(ds, day_1m_bars, strike_v, ce_bars, pe_bars, params):
+def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, params):
+    idx_code = params["idx"]
     tf_min = params["tf_min"]
     qty = params["qty"]
     exch_code = params["exch_code"]
@@ -958,8 +986,9 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, ce_bars, pe_bars, params):
         cp = calc_upstox_fno_trade_charges(epx, xpx, qty, exch_code)
         np_v = round(override_pnl if override_pnl is not None else ((gp - cp) if deduct_charges else gp), 2)
         realized_day = round(realized_day + np_v, 2)
+        c_disp = format_contract_name(idx_code, exp_s, strike_v, s_v)
         t_list.append({
-            "contract": f"{strike_v}{s_v}", "strike": f"{strike_v}{s_v}", "side": s_v,
+            "contract": c_disp, "strike": c_disp, "expiry": exp_s, "side": s_v,
             "entry_time": etm, "entry_price": round(float(epx), 2),
             "exit_time": xtm, "exit_price": round(float(xpx), 2),
             "trail_sl": round(float(tsl), 2), "pnl": np_v, "reason": rsn,
@@ -1044,7 +1073,8 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, ce_bars, pe_bars, params):
         sigs = _compute_signals(cs, ref_d)
 
     return {
-        "date": ds, "strike_used": strike_v, "ref_used": ref_d,
+        "date": ds, "strike_used": strike_v, "expiry_used": exp_s,
+        "expiry_label": format_expiry_label(exp_s), "ref_used": ref_d,
         "pnl": round(realized_day, 2) if real_opt else 0.0,
         "trades": len(t_list), "trade_details": t_list,
         "candles": cs, "signals": sigs, "exit_reason": reason,
@@ -1103,13 +1133,14 @@ def api_bt():
             try:
                 ki = resolve_option_keys(idx, strike_v, ref_date=day_dt, apply_to_cfg=False)
                 ce_k, pe_k = ki.get("ce_instrument_key") or "", ki.get("pe_instrument_key") or ""
-                day_meta[ds] = (strike_v, pc_for_day, ce_k, pe_k)
+                exp_s = ki.get("expiry") or ""
+                day_meta[ds] = (strike_v, exp_s, pc_for_day, ce_k, pe_k)
                 if ce_k:
                     opt_keys.add(ce_k)
                 if pe_k:
                     opt_keys.add(pe_k)
             except Exception:
-                day_meta[ds] = (strike_v, pc_for_day, "", "")
+                day_meta[ds] = (strike_v, "", pc_for_day, "", "")
 
         opt_map = {}
         if opt_keys:
@@ -1119,7 +1150,7 @@ def api_bt():
                     opt_map[futs[fut]] = fut.result()
 
         bt_params = {
-            "tf_min": tf_min, "qty": qty, "exch_code": exch_code, "tgt": tgt, "ml": ml,
+            "idx": idx, "tf_min": tf_min, "qty": qty, "exch_code": exch_code, "tgt": tgt, "ml": ml,
             "init_sl_pts": init_sl_pts, "trail_step_pts": trail_step_pts,
             "trail_active_after": trail_active_after, "trail_profit_step": trail_profit_step,
             "use_1st": use_1st, "manual_ref": b.get("ref_line") or cfg.get("ref_line"),
@@ -1130,9 +1161,9 @@ def api_bt():
         gross_all, w_days, l_days = 0.0, 0, 0
 
         for ds in sel_days:
-            strike_v, pc_for_day, ce_k, pe_k = day_meta[ds]
+            strike_v, exp_s, pc_for_day, ce_k, pe_k = day_meta[ds]
             res_day = _backtest_single_day(
-                ds, by_day_1m[ds], strike_v,
+                ds, by_day_1m[ds], strike_v, exp_s,
                 [x for x in opt_map.get(ce_k, []) if x["date"] == ds],
                 [x for x in opt_map.get(pe_k, []) if x["date"] == ds],
                 bt_params
@@ -1167,7 +1198,7 @@ def api_bt():
 
         metrics = calc_report_metrics(daily, all_trades_flat, gross_all)
         return jsonify({
-            "ok": True, "data_source": f"UPSTOX_{tf_min}M_PER_DAY_ISOLATED",
+            "ok": True, "data_source": f"UPSTOX_{tf_min}M_EXPIRY_VERIFIED",
             "overall_pnl": gross_all, "sharpe_ratio": metrics["sharpe_ratio"],
             "expectancy": metrics["expectancy"], "max_profit": metrics["max_profit"],
             "max_loss_metric": metrics["max_loss"], "total_trades": metrics["total_trades"],
@@ -1224,7 +1255,7 @@ def api_upstox_exchange_code():
         _hist_cache.clear()
         v = validate_upstox_token(tok)
         sync_ref(cfg["index"])
-        return jsonify({"ok": True, "access_token": tok, "token_status": v.get("status"), "user": v.get("user", ""), "broker_margin": st.get("broker_margin"), "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"]})
+        return jsonify({"ok": True, "access_token": tok, "token_status": v.get("status"), "user": v.get("user", ""), "broker_margin": st.get("broker_margin"), "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"], "expiry": cfg.get("active_expiry", "")})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)})
 
@@ -1314,7 +1345,7 @@ def api_cfg():
     else:
         refresh_current_day_chart(force=True, update_ref=not cfg["manual_locked"])
 
-    return jsonify({"status": "ok", "config": cfg, "lot_size": cfg["lot_size"], "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"], "strike": st["fixed_strike"], "broker_margin": st.get("broker_margin"), "token_status": st["token_status"]})
+    return jsonify({"status": "ok", "config": cfg, "lot_size": cfg["lot_size"], "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"], "strike": st["fixed_strike"], "expiry": cfg.get("active_expiry", ""), "broker_margin": st.get("broker_margin"), "token_status": st["token_status"]})
 
 
 @app.route("/api/control/<cmd>", methods=["POST"])
@@ -1323,6 +1354,7 @@ def api_ctrl(cmd):
     st["market_status"] = mkt_code
     qty = max(1, int(cfg.get("lots") or 1)) * get_lot_size(cfg.get("index"))
     st["fixed_strike"] = get_rounded_strike(cfg.get("prev_close") or 25698.05, cfg.get("index"))
+    exp_s = cfg.get("active_expiry") or st.get("active_expiry") or ""
     if cmd == "start":
         if not mkt_open:
             st["running"] = False
@@ -1340,7 +1372,7 @@ def api_ctrl(cmd):
     elif cmd == "stop":
         if st["position"] in ("CE", "PE"):
             ex_side = st["position"]
-            ex_contract = st.get("active_contract") or f"{st['fixed_strike']}{ex_side}"
+            ex_contract = st.get("active_contract") or format_contract_name(cfg["index"], exp_s, st["fixed_strike"], ex_side)
             ex_entry = round(float(st["entry_price"]), 2)
             ex_px = round(float(st["current_option_ltp"] or ex_entry), 2)
             leg_pnl = round((ex_px - ex_entry) * qty, 2)
