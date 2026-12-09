@@ -113,7 +113,7 @@
       <div class="panel">
         <div class="sec-head">
           <span>Live Session & Risk Telemetry</span>
-          <span class="badge ok">BUY-ONLY CE / PE</span>
+          <span id="expiryPill" class="badge ok">EXPIRY: --</span>
         </div>
         <div class="metrics-row">
           <div class="m-card"><div class="m-lbl">Margin / Capital</div><div id="kpiMargin" class="m-val">₹0.00</div><div id="kpiMarginSub" class="m-foot">Token: UNVERIFIED</div></div>
@@ -178,7 +178,7 @@
           <button class="btn-primary" onclick="saveCfg()">SAVE SETTINGS</button>
           <button onclick="resolveKeys()">RESOLVE CE & PE KEYS</button>
         </div>
-        <div id="keyBasisNote" class="hint">Both CE and PE contracts for the strike are resolved and ready for directional buy-only flips.</div>
+        <div id="keyBasisNote" class="hint">Expiry date & strike contracts are matched for each session.</div>
       </div>
 
       <div class="panel">
@@ -218,7 +218,7 @@
       </div>
       <div class="two-col">
         <div class="table-box"><table><thead><tr><th>Month</th><th>Trades</th><th>W/L</th><th>PnL</th><th>Cum PnL</th></tr></thead><tbody id="monthlyBody"></tbody></table></div>
-        <div class="table-box"><table><thead><tr><th>Date</th><th>Strike</th><th>Ref</th><th>Trades</th><th>PnL</th><th>Exit Reason</th></tr></thead><tbody id="dailyBody"></tbody></table></div>
+        <div class="table-box"><table><thead><tr><th>Date</th><th>Expiry</th><th>Strike</th><th>Ref</th><th>Trades</th><th>PnL</th></tr></thead><tbody id="dailyBody"></tbody></table></div>
       </div>
       <div class="panel" style="background:var(--surface-2);">
         <div class="sec-head">
@@ -244,6 +244,16 @@
     const setPnl = (el, v) => { el.classList.remove("pos", "neg"); if (Number(v) > 0) el.classList.add("pos"); else if (Number(v) < 0) el.classList.add("neg"); };
     const onIdxChange = () => { const m = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 }; document.getElementById("lotBadge").textContent = "Lot: " + (m[document.getElementById("cfgIndex").value] || 65); };
 
+    function fmtExpiry(expStr) {
+      if (!expStr) return "--";
+      const d = new Date(String(expStr).slice(0, 10) + "T00:00:00");
+      if (isNaN(d.getTime())) return expStr;
+      const day = d.getDate();
+      const sfx = (day >= 11 && day <= 13) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[day % 10] || "th");
+      const mon = d.toLocaleString("en-US", { month: "short" }).toUpperCase();
+      return `${day}${sfx} ${mon}`;
+    }
+
     function applyCredLockUI(locked) {
       credLocked = Boolean(locked);
       ["upApiKey", "upApiSecret", "upAccessToken"].forEach(id => { const el = document.getElementById(id); if (el) el.readOnly = credLocked; });
@@ -262,17 +272,11 @@
       ctx.fillStyle = isUp ? "#10b981" : "#f43f5e";
       ctx.beginPath();
       if (isUp) {
-        ctx.moveTo(x, y);
-        ctx.lineTo(x - 6, y + 11);
-        ctx.lineTo(x + 6, y + 11);
+        ctx.moveTo(x, y); ctx.lineTo(x - 6, y + 11); ctx.lineTo(x + 6, y + 11);
       } else {
-        ctx.moveTo(x, y);
-        ctx.lineTo(x - 6, y - 11);
-        ctx.lineTo(x + 6, y - 11);
+        ctx.moveTo(x, y); ctx.lineTo(x - 6, y - 11); ctx.lineTo(x + 6, y - 11);
       }
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
+      ctx.closePath(); ctx.fill(); ctx.restore();
     }
 
     function drawChart() {
@@ -329,6 +333,7 @@
       upRedirectUri.value = c.upstox_redirect_uri || "https://127.0.0.1/callback";
       cfgCeKey.value = c.ce_instrument_key || ""; cfgPeKey.value = c.pe_instrument_key || "";
       lotBadge.textContent = "Lot: " + (c.lot_size || 65);
+      expiryPill.textContent = "EXPIRY: " + fmtExpiry(c.active_expiry);
       applyCredLockUI(c.credentials_locked !== undefined ? c.credentials_locked : true);
       if (!credLocked) {
         if (c.upstox_api_key && !upApiKey.value) upApiKey.value = c.upstox_api_key;
@@ -345,6 +350,7 @@
         runPill.textContent = s.stopped_for_day ? "DAY CLOSED" : (s.running ? "RUNNING" : "STOPPED");
         runPill.className = "badge " + (s.stopped_for_day ? "bad" : (s.running ? "ok" : "warn"));
         mktPill.textContent = "MARKET: " + (s.market_status || "--");
+        expiryPill.textContent = "EXPIRY: " + fmtExpiry(c.active_expiry || s.active_expiry);
         kpiMargin.textContent = fmtRs(s.broker_margin || 0);
         kpiMarginSub.textContent = "Token: " + (s.token_status || "UNVERIFIED") + (s.token_user ? ` (${s.token_user})` : "");
         tokenBadge.textContent = s.token_status || "UNVERIFIED";
@@ -452,7 +458,8 @@
     function renderSelectedDayTrades(r) {
       if (!r) return;
       const details = r.trade_details || [];
-      selectedDayTitle.textContent = `Day Breakdown: ${r.date} • Strike ${r.strike_used} • Ref ${Number(r.ref_used || 0).toFixed(2)}`;
+      const expTxt = r.expiry_label || fmtExpiry(r.expiry_used);
+      selectedDayTitle.textContent = `Day Breakdown: ${r.date} • Expiry ${expTxt} • Strike ${r.strike_used} • Ref ${Number(r.ref_used || 0).toFixed(2)}`;
       selectedDaySummary.textContent = `Trades: ${details.length} | PnL: ${fmtRs(r.pnl || 0)}`;
       dayTradesBody.innerHTML = details.length ? details.map((t, i) => `
         <tr>
@@ -483,7 +490,7 @@
       btMetrics.textContent = `Max Profit: ${fmtRs(d.max_profit || 0)} | Max Loss: ${fmtRs(d.max_loss_metric || 0)} • Click any date row below`;
       monthlyBody.innerHTML = (d.monthly || []).map(m => `<tr><td>${esc(m.month)}</td><td>${m.trades}</td><td>${m.win_days}W/${m.loss_days}L</td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.pnl)}</td><td class="${m.cum_pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.cum_pnl)}</td></tr>`).join("");
       btDailyCache = d.daily || [];
-      dailyBody.innerHTML = btDailyCache.map((r, i) => `<tr style="cursor:pointer" onclick="pickDayByIndex(${i})"><td><u>${esc(r.date)}</u></td><td>${esc(r.strike_used)}</td><td>${Number(r.ref_used).toFixed(2)}</td><td>${r.trades}</td><td class="${r.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(r.pnl)}</td><td>${esc(r.exit_reason)}</td></tr>`).join("");
+      dailyBody.innerHTML = btDailyCache.map((r, i) => `<tr style="cursor:pointer" onclick="pickDayByIndex(${i})"><td><u>${esc(r.date)}</u></td><td>${esc(r.expiry_label || fmtExpiry(r.expiry_used))}</td><td>${esc(r.strike_used)}</td><td>${Number(r.ref_used).toFixed(2)}</td><td>${r.trades}</td><td class="${r.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(r.pnl)}</td></tr>`).join("");
       if (btDailyCache.length) pickDayByIndex(btDailyCache.length - 1);
     }
 
@@ -491,7 +498,8 @@
       const r = btDailyCache[i]; if (!r) return;
       manualChart = true; curRef = Number(r.ref_used || curRef);
       chartCandles = r.candles || []; chartSignals = r.signals || [];
-      chartTitle = `${cfgIndex.value} (${cfgTf.value}m) - ${r.date} [${r.strike_used}]`;
+      const expTxt = r.expiry_label || fmtExpiry(r.expiry_used);
+      chartTitle = `${cfgIndex.value} (${cfgTf.value}m) - ${r.date} [${expTxt} ${r.strike_used}]`;
       drawChart(); renderSelectedDayTrades(r);
     }
 
