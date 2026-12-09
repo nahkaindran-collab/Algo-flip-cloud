@@ -95,7 +95,7 @@
         <div class="logo-mark">F</div>
         <div>
           <h1>FlipCore Options Terminal</h1>
-          <div class="sub-tag">05:00 AM Arm • 09:15 Candle Ref • DB Paper Report</div>
+          <div class="sub-tag">05:00 AM Arm • Whipsaw Buffer • Max Loss Guard • DB Report</div>
         </div>
         <span id="modePill" class="badge">PAPER</span>
         <span id="runPill" class="badge warn">STOPPED</span>
@@ -200,20 +200,20 @@
           <div class="ctrl"><label>Prev Close</label><input id="cfgPrevClose" type="number" step="0.05" value="25698.05" /></div>
           <div class="ctrl"><label>09:15 Ref Line</label><input id="cfgRefLine" type="number" step="0.05" value="25598.25" /></div>
           <div class="ctrl"><label>Target Profit (₹)</label><input id="cfgTarget" type="number" step="1" value="1000" /></div>
-          <div class="ctrl"><label>Max Loss (₹)</label><input id="cfgMaxLoss" type="number" step="1" value="0" /></div>
-          <div class="ctrl"><label>Trail Active After (₹)</label><input id="cfgTrailAfter" type="number" step="10" value="0" /></div>
-          <div class="ctrl"><label>Trail Profit Step (₹)</label><input id="cfgTrailStep" type="number" step="10" value="0" /></div>
+          <div class="ctrl"><label>Max Loss (₹)</label><input id="cfgMaxLoss" type="number" step="1" value="600" /></div>
+          <div class="ctrl"><label>Trail Active After (₹)</label><input id="cfgTrailAfter" type="number" step="10" value="500" /></div>
+          <div class="ctrl"><label>Trail Profit Step (₹)</label><input id="cfgTrailStep" type="number" step="10" value="250" /></div>
+          <div class="ctrl"><label>Flip Buffer (Pts)</label><input id="cfgFlipBuf" type="number" step="1" min="0" value="12" /></div>
+          <div class="ctrl"><label>Max Flips / Day</label><input id="cfgMaxFlips" type="number" step="1" min="1" max="30" value="4" /></div>
           <div class="ctrl"><label>Arm Time</label><input id="cfgArmTime" type="text" value="05:00" /></div>
-          <div class="ctrl"><label>Open / Exit Time</label><input id="cfgOpenTime" type="text" value="09:15" /></div>
-        </div>
-        <div class="form-grid">
+          <div class="ctrl"><label>Open Time</label><input id="cfgOpenTime" type="text" value="09:15" /></div>
           <div class="ctrl"><label>Exit Time</label><input id="cfgCloseTime" type="text" value="15:25" /></div>
         </div>
         <div class="actions">
           <button class="btn-primary" onclick="saveCfg()">SAVE SETTINGS</button>
           <button onclick="resolveKeys()">RESOLVE CE & PE KEYS</button>
         </div>
-        <div id="keyBasisNote" class="hint">Armed from 05:00 AM; trades from 09:15 open using current expiry & DB journal.</div>
+        <div id="keyBasisNote" class="hint">Buffer avoids choppy flips near Ref; Max Loss & Max Flips cap downside risk.</div>
       </div>
 
       <div class="panel">
@@ -390,8 +390,9 @@
       if (!c || (cfgDirty && !force)) return;
       cfgMode.value = c.mode || "PAPER"; cfgIndex.value = c.index || "NIFTY"; cfgTf.value = String(c.timeframe_min ?? 5);
       cfgLots.value = c.lots || 1; cfgPrevClose.value = c.prev_close ?? 25698.05; cfgRefLine.value = c.ref_line ?? 25598.25;
-      cfgTarget.value = c.target_profit ?? 1000; cfgMaxLoss.value = Math.abs(Number(c.max_loss ?? 0));
-      cfgTrailAfter.value = c.trail_active_after ?? 0; cfgTrailStep.value = c.trail_profit_step ?? 0;
+      cfgTarget.value = c.target_profit ?? 1000; cfgMaxLoss.value = Math.abs(Number(c.max_loss ?? 600));
+      cfgTrailAfter.value = c.trail_active_after ?? 500; cfgTrailStep.value = c.trail_profit_step ?? 250;
+      cfgFlipBuf.value = c.flip_buffer_pts ?? 12; cfgMaxFlips.value = c.max_flips_per_day ?? 4;
       cfgArmTime.value = c.arm_time || "05:00"; cfgOpenTime.value = c.open_time || "09:15"; cfgCloseTime.value = c.close_time || "15:25";
       upRedirectUri.value = c.upstox_redirect_uri || "https://127.0.0.1/callback";
       cfgCeKey.value = c.ce_instrument_key || ""; cfgPeKey.value = c.pe_instrument_key || "";
@@ -457,7 +458,8 @@
         lots: Number(cfgLots.value || 1), prev_close: Number(cfgPrevClose.value || 25698.05),
         ref_line: Number(cfgRefLine.value || 25598.25), target_profit: Number(cfgTarget.value || 0),
         max_loss: Number(cfgMaxLoss.value || 0), trail_active_after: Number(cfgTrailAfter.value || 0),
-        trail_profit_step: Number(cfgTrailStep.value || 0), arm_time: cfgArmTime.value,
+        trail_profit_step: Number(cfgTrailStep.value || 0), flip_buffer_pts: Number(cfgFlipBuf.value || 0),
+        max_flips_per_day: Number(cfgMaxFlips.value || 4), arm_time: cfgArmTime.value,
         open_time: cfgOpenTime.value, close_time: cfgCloseTime.value,
         upstox_redirect_uri: upRedirectUri.value.trim(), ce_instrument_key: cfgCeKey.value.trim(),
         pe_instrument_key: cfgPeKey.value.trim(), manual_locked: false, credentials_locked: credLocked,
@@ -542,6 +544,7 @@
           prev_close: Number(cfgPrevClose.value || 25698.05), ref_line: Number(cfgRefLine.value || 25598.25),
           target_profit: Number(cfgTarget.value || 0), max_loss: Number(cfgMaxLoss.value || 0),
           trail_active_after: Number(cfgTrailAfter.value || 0), trail_profit_step: Number(cfgTrailStep.value || 0),
+          flip_buffer_pts: Number(cfgFlipBuf.value || 0), max_flips_per_day: Number(cfgMaxFlips.value || 4),
           days: Number(btDays.value || 20), use_day_first_candle_ref: btFirstCandleRef.checked, deduct_charges: btDeductCharges.checked,
         }),
       })).json();
