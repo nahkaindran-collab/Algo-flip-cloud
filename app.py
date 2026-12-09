@@ -29,11 +29,13 @@ cfg = {
     "prev_close": 25698.05,
     "ref_line": 25598.25,
     "target_profit": 1000.0,
-    "max_loss": 0.0,
+    "max_loss": 600.0,
     "init_sl_pts": 0.0,
     "trail_step_pts": 0.0,
-    "trail_active_after": 0.0,
-    "trail_profit_step": 0.0,
+    "trail_active_after": 500.0,
+    "trail_profit_step": 250.0,
+    "flip_buffer_pts": 12.0,
+    "max_flips_per_day": 4,
     "arm_time": "05:00",
     "open_time": "09:15",
     "close_time": "15:25",
@@ -61,6 +63,7 @@ st = {
     "broker_margin_status": "READY",
     "position": None,
     "active_side": 0,
+    "flips_today": 0,
     "active_contract": "",
     "entry_price": 0.0,
     "peak_price": 0.0,
@@ -104,8 +107,6 @@ def hhmm_to_min(s, default_m):
     except Exception:
         return default_m
 
-
-# ---------------- SQLite Database Layer ----------------
 
 def _db_conn():
     conn = sqlite3.connect(DB_PATH, timeout=15)
@@ -237,9 +238,8 @@ def load_today_trades_from_db(session_date_str, mode_str="PAPER", idx_str="NIFTY
             """, (session_date_str, mode_str.upper(), norm_idx(idx_str))).fetchall()
             out = []
             for r in rows:
-                tm_part = str(r["logged_at"] or "")[-8:]
                 out.append({
-                    "time": tm_part,
+                    "time": str(r["logged_at"] or "")[-8:],
                     "action": r["action"],
                     "strike": r["contract"],
                     "entry_price": r["entry_price"],
@@ -328,7 +328,6 @@ def is_market_open(now_dt=None):
     if dt.weekday() >= 5:
         return False, "WEEKEND_CLOSED"
     cur = dt.hour * 60 + dt.minute
-    # Default arm_time is 05:00 (300 mins) so starting at 05:00 AM keeps engine armed for 09:15 open
     if cur < hhmm_to_min(cfg.get("arm_time", "05:00"), 300):
         return False, "BEFORE_0500"
     if cur < hhmm_to_min(cfg.get("open_time", "09:15"), 555):
@@ -721,10 +720,11 @@ def _resample_from_0915(candles, tf_min):
     return grouped
 
 
-def _compute_signals(candles, ref_price):
+def _compute_signals(candles, ref_price, buffer_pts=0.0):
     sigs = []
     if not candles or len(candles) < 2:
         return sigs
+    buf = abs(float(buffer_pts or 0.0))
     side, pending = 0, None
     for i in range(1, len(candles)):
         c = candles[i]
@@ -733,9 +733,9 @@ def _compute_signals(candles, ref_price):
             side = 1 if pending == "CE" else -1
             pending = None
         cl = float(c["close"])
-        if cl > ref_price and side != 1:
+        if cl > (ref_price + buf) and side != 1:
             pending = "CE"
-        elif cl < ref_price and side != -1:
+        elif cl < (ref_price - buf) and side != -1:
             pending = "PE"
     return sigs
 
@@ -845,13 +845,14 @@ def refresh_current_day_chart(force=False, update_ref=False):
         if update_ref or not cfg.get("manual_locked"):
             cfg["ref_line"] = first_close
         exp_lbl = format_expiry_label(cfg.get("active_expiry") or st.get("active_expiry"))
+        buf_pts = abs(float(cfg.get("flip_buffer_pts") or 0.0))
         st["chart_date"] = today_s
         st["active_session_date"] = today_s
         st["chart_candles"] = res_bars
-        st["chart_signals"] = _compute_signals(res_bars, float(cfg.get("ref_line") or first_close))
+        st["chart_signals"] = _compute_signals(res_bars, float(cfg.get("ref_line") or first_close), buf_pts)
         st["key_basis_note"] = (
-            f"Session {today_s} | Armed {cfg.get('arm_time', '05:00')} -> {tf_min}m 09:15 Close Ref {float(cfg['ref_line']):.2f} | "
-            f"Current Expiry {exp_lbl} Strike {st['fixed_strike']}"
+            f"Session {today_s} | Armed {cfg.get('arm_time', '05:00')} -> Ref {float(cfg['ref_line']):.2f} "
+            f"(±{buf_pts:.1f}pt buf) | Max Flips {int(cfg.get('max_flips_per_day') or 4)} | Expiry {exp_lbl}"
         )
 
 
@@ -960,6 +961,7 @@ def step_engine_if_due():
         pe_k = (cfg.get("pe_instrument_key") or "").strip()
         fixed_st = int(st["fixed_strike"])
         exp_s = cfg.get("active_expiry") or st.get("active_expiry") or ""
+        max_flips = max(1, int(cfg.get("max_flips_per_day") or 4))
 
         ltp_map = fetch_upstox_ltp_map([k for k in (idx_key, ce_k, pe_k) if k], tok) if tok else {}
         live_spot = ltp_map.get(idx_key)
@@ -1003,6 +1005,7 @@ def step_engine_if_due():
                     record_today_event("FLIP_EXIT", prev_contract, prev_entry_px, prev_exit_px, leg_pnl, f"Flip -> {new_contract}")
                     add_log(f"FLIP {prev_contract} In={prev_entry_px:.2f} Out={prev_exit_px:.2f} PnL={leg_pnl:.2f}")
 
+                st["flips_today"] = int(st.get("flips_today") or 0) + 1
                 place_upstox_order(side, "BUY", qty)
                 st["position"] = side
                 st["active_side"] = 1 if side == "CE" else -1
@@ -1011,7 +1014,7 @@ def step_engine_if_due():
                 st["peak_price"] = new_entry_px
                 st["current_option_ltp"] = new_entry_px
                 st["trail_sl_price"] = compute_trail_sl(new_entry_px, new_entry_px, 0.0, init_sl_pts, trail_step_pts)
-                record_today_event("ENTRY", new_contract, new_entry_px, None, None, f"Buy-Only {new_contract}")
+                record_today_event("ENTRY", new_contract, new_entry_px, None, None, f"Buy-Only #{st['flips_today']} {new_contract}")
                 add_log(f"BUY {new_contract} @ {new_entry_px:.2f} (Qty={qty})")
 
         cur_opt_ltp = live_ce_p if st["position"] == "CE" else (live_pe_p if st["position"] == "PE" else None)
@@ -1087,13 +1090,15 @@ def step_engine_if_due():
             return
 
         ref = float(cfg["ref_line"])
+        buf_pts = abs(float(cfg.get("flip_buffer_pts") or 0.0))
         eval_price = latest_bar_close if latest_bar_close is not None else live_spot
         if eval_price is not None and latest_bar_id and latest_bar_id != st.get("last_evaluated_bar"):
             st["last_evaluated_bar"] = latest_bar_id
-            if float(eval_price) > ref and int(st.get("active_side") or 0) != 1:
-                st["pending_side"] = "CE"
-            elif float(eval_price) < ref and int(st.get("active_side") or 0) != -1:
-                st["pending_side"] = "PE"
+            if int(st.get("flips_today") or 0) < max_flips:
+                if float(eval_price) > (ref + buf_pts) and int(st.get("active_side") or 0) != 1:
+                    st["pending_side"] = "CE"
+                elif float(eval_price) < (ref - buf_pts) and int(st.get("active_side") or 0) != -1:
+                    st["pending_side"] = "PE"
 
         persist_daily_session()
     except Exception as e:
@@ -1194,6 +1199,8 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, par
     trail_step_pts = params["trail_step_pts"]
     trail_active_after = params["trail_active_after"]
     trail_profit_step = params["trail_profit_step"]
+    buf_pts = params.get("flip_buffer_pts", 0.0)
+    max_flips = max(1, int(params.get("max_flips_per_day") or 4))
     use_1st = params["use_1st"]
     manual_ref = params["manual_ref"]
     deduct_charges = params["deduct_charges"]
@@ -1210,6 +1217,7 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, par
     start_i = 1 if use_1st else 0
 
     pos, side_i, pending = None, 0, None
+    flips_cnt = 0
     ent = peak_px = trail_sl = 0.0
     e_tm = ""
     realized_day = 0.0
@@ -1255,6 +1263,7 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, par
                     exit_px = round(float(prev_bar[2]), 2) if prev_bar else ent
                     _close_leg(pos, e_tm, ent, tm_s, exit_px, trail_sl, f"Flip {pos} -> {nxt}")
                     pos = None
+                flips_cnt += 1
                 pos, side_i = nxt, (1 if nxt == "CE" else -1)
                 ent = peak_px = fill_px
                 trail_sl = compute_trail_sl(ent, peak_px, 0.0, init_sl_pts, trail_step_pts)
@@ -1299,10 +1308,11 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, par
                         _close_leg(pos, e_tm, ent, tm_s, trail_sl, trail_sl, "Trail SL")
                         pos, trail_sl, peak_px = None, 0.0, 0.0
 
-        if sp_c > ref_d and side_i != 1:
-            pending = "CE"
-        elif sp_c < ref_d and side_i != -1:
-            pending = "PE"
+        if flips_cnt < max_flips:
+            if sp_c > (ref_d + buf_pts) and side_i != 1:
+                pending = "CE"
+            elif sp_c < (ref_d - buf_pts) and side_i != -1:
+                pending = "PE"
 
     if not locked and pos and real_opt and cs:
         last_c = cs[-1]
@@ -1312,7 +1322,7 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, par
             _close_leg(pos, e_tm, ent, last_c["time"], round(float(last_bar[5]), 2), trail_sl, "Intraday Exit Time")
 
     if not sigs:
-        sigs = _compute_signals(cs, ref_d)
+        sigs = _compute_signals(cs, ref_d, buf_pts)
 
     return {
         "date": ds, "strike_used": strike_v, "expiry_used": exp_s,
@@ -1340,6 +1350,8 @@ def api_bt():
         trail_step_pts = round(abs(float(b.get("trail_step_pts") if b.get("trail_step_pts") is not None else cfg.get("trail_step_pts") or 0.0)), 2)
         trail_active_after = round(abs(float(b.get("trail_active_after") if b.get("trail_active_after") is not None else cfg.get("trail_active_after") or 0.0)), 2)
         trail_profit_step = round(abs(float(b.get("trail_profit_step") if b.get("trail_profit_step") is not None else cfg.get("trail_profit_step") or 0.0)), 2)
+        flip_buf = round(abs(float(b.get("flip_buffer_pts") if b.get("flip_buffer_pts") is not None else cfg.get("flip_buffer_pts") or 0.0)), 2)
+        max_flips = max(1, int(b.get("max_flips_per_day") if b.get("max_flips_per_day") is not None else cfg.get("max_flips_per_day") or 4))
         use_1st = bool(b.get("use_day_first_candle_ref", True))
         fallback_pc = float(b.get("prev_close") or cfg.get("prev_close") or 25698.05)
         tok = (cfg.get("upstox_access_token") or "").strip()
@@ -1398,6 +1410,7 @@ def api_bt():
             "idx": idx, "tf_min": tf_min, "qty": qty, "exch_code": exch_code, "tgt": tgt, "ml": ml,
             "init_sl_pts": init_sl_pts, "trail_step_pts": trail_step_pts,
             "trail_active_after": trail_active_after, "trail_profit_step": trail_profit_step,
+            "flip_buffer_pts": flip_buf, "max_flips_per_day": max_flips,
             "use_1st": use_1st, "manual_ref": b.get("ref_line") or cfg.get("ref_line"),
             "deduct_charges": deduct_charges,
         }
@@ -1573,7 +1586,7 @@ def api_cfg():
     old_tf = int(cfg.get("timeframe_min") or 5)
     old_pc = float(cfg.get("prev_close") or 25698.05)
 
-    for k in ["mode", "index", "timeframe_min", "lots", "prev_close", "ref_line", "target_profit", "max_loss", "init_sl_pts", "trail_step_pts", "trail_active_after", "trail_profit_step", "arm_time", "open_time", "close_time", "manual_locked", "credentials_locked", "ce_instrument_key", "pe_instrument_key"]:
+    for k in ["mode", "index", "timeframe_min", "lots", "prev_close", "ref_line", "target_profit", "max_loss", "init_sl_pts", "trail_step_pts", "trail_active_after", "trail_profit_step", "flip_buffer_pts", "max_flips_per_day", "arm_time", "open_time", "close_time", "manual_locked", "credentials_locked", "ce_instrument_key", "pe_instrument_key"]:
         if k in b:
             cfg[k] = b[k]
 
@@ -1598,6 +1611,8 @@ def api_cfg():
     cfg["trail_step_pts"] = round(abs(float(cfg.get("trail_step_pts") or 0.0)), 2)
     cfg["trail_active_after"] = round(abs(float(cfg.get("trail_active_after") or 0.0)), 2)
     cfg["trail_profit_step"] = round(abs(float(cfg.get("trail_profit_step") or 0.0)), 2)
+    cfg["flip_buffer_pts"] = round(abs(float(cfg.get("flip_buffer_pts") or 0.0)), 2)
+    cfg["max_flips_per_day"] = max(1, min(int(cfg.get("max_flips_per_day") or 4), 30))
     st["fixed_strike"] = get_rounded_strike(cfg["prev_close"], cfg["index"])
 
     if cfg.get("upstox_access_token"):
@@ -1621,7 +1636,6 @@ def api_ctrl(cmd):
     st["fixed_strike"] = get_rounded_strike(cfg.get("prev_close") or 25698.05, cfg.get("index"))
     exp_s = cfg.get("active_expiry") or st.get("active_expiry") or ""
     if cmd == "start":
-        # Allow start whenever past arm_time (05:00 AM default) on a weekday; engine stays armed until 09:15 open
         if mkt_code == "WEEKEND_CLOSED" or mkt_code.startswith("BEFORE_"):
             st["running"] = False
             return jsonify({"status": "market_closed", "running": False, "state": st, "config": cfg})
@@ -1630,11 +1644,12 @@ def api_ctrl(cmd):
         refresh_current_day_chart(force=True, update_ref=True)
         st["stopped_for_day"] = False
         st["stop_reason"] = ""
+        st["flips_today"] = 0
         st["peak_pnl"] = 0.0
         st["trail_pnl_floor"] = None
         st["running"] = True
         st["last_tick_ts"] = 0.0
-        add_log(f"Engine Started (Arm={cfg.get('arm_time', '05:00')}, Market={mkt_code}, Expiry={cfg.get('active_expiry')})")
+        add_log(f"Engine Started (Arm={cfg.get('arm_time', '05:00')}, Buffer={cfg.get('flip_buffer_pts', 12.0)}pt, MaxFlips={cfg.get('max_flips_per_day', 4)})")
         step_engine_if_due()
         persist_daily_session()
     elif cmd == "stop":
@@ -1660,6 +1675,7 @@ def api_ctrl(cmd):
         st["position"] = None
         st["active_contract"] = ""
         st["active_side"] = 0
+        st["flips_today"] = 0
         st["pending_side"] = None
         st["last_evaluated_bar"] = ""
         st["realized_pnl"] = st["unrealized_pnl"] = st["total_pnl"] = st["peak_pnl"] = 0.0
