@@ -3,169 +3,232 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FlipCore Algo Terminal</title>
+  <title>FlipCore Terminal</title>
   <style>
-    :root { --bg:#070d19; --panel:#0e172a; --panel2:#13203a; --border:#1e2f4d; --text:#e6eefc; --muted:#8fa3c4; --blue:#3b82f6; --green:#10b981; --red:#ef4444; --amber:#f59e0b; }
+    :root {
+      --bg:#060911; --surface:#0c1220; --surface-2:#121b2e; --line:#1e293b;
+      --text:#f1f5f9; --muted:#94a3b8; --accent:#38bdf8; --accent-2:#818cf8;
+      --ok:#10b981; --bad:#f43f5e; --warn:#f59e0b;
+    }
     * { box-sizing:border-box; margin:0; padding:0; }
-    body { background:var(--bg); color:var(--text); font-family:system-ui,-apple-system,sans-serif; font-size:13px; padding:10px; }
-    .wrap { max-width:1360px; margin:0 auto; display:flex; flex-direction:column; gap:10px; }
-    .card { background:var(--panel); border:1px solid var(--border); border-radius:10px; padding:12px; display:flex; flex-direction:column; gap:10px; }
-    .topbar { flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:space-between; }
-    .brand { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
-    .brand h1 { font-size:16px; }
-    .pill { padding:3px 9px; border-radius:999px; font-size:11px; font-weight:600; background:var(--panel2); border:1px solid var(--border); color:var(--muted); }
-    .pill.live { color:#34d399; border-color:rgba(16,185,129,.4); background:rgba(16,185,129,.12); }
-    .pill.warn { color:#fbbf24; border-color:rgba(245,158,11,.4); background:rgba(245,158,11,.12); }
-    .pill.stop { color:#f87171; border-color:rgba(239,68,68,.4); background:rgba(239,68,68,.12); }
-    .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
-    button { background:var(--panel2); color:var(--text); border:1px solid var(--border); border-radius:7px; padding:7px 12px; font-size:12px; font-weight:600; cursor:pointer; }
-    button:hover { border-color:var(--blue); }
-    button.primary { background:var(--blue); border-color:var(--blue); color:#fff; }
-    button.success { background:#059669; border-color:var(--green); color:#fff; }
-    button.danger { background:#dc2626; border-color:var(--red); color:#fff; }
-    .kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(175px,1fr)); gap:10px; }
-    .kpi .lbl { font-size:11px; color:var(--muted); }
-    .kpi .val { font-size:17px; font-weight:700; margin:2px 0; }
-    .kpi .sub { font-size:11px; color:var(--muted); }
+    body {
+      background:
+        radial-gradient(circle at 15% 0%, rgba(56,189,248,.10), transparent 35%),
+        radial-gradient(circle at 85% 10%, rgba(129,140,248,.10), transparent 35%),
+        var(--bg);
+      color:var(--text); font-family:Inter,system-ui,-apple-system,sans-serif; font-size:13px; padding:14px;
+    }
+    .container { max-width:1380px; margin:0 auto; display:flex; flex-direction:column; gap:14px; }
+    .panel {
+      background:rgba(12,18,32,.92); border:1px solid var(--line); border-radius:14px; padding:16px;
+      display:flex; flex-direction:column; gap:12px; box-shadow:0 12px 30px rgba(0,0,0,.28);
+    }
+    .nav { flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+    .brand-wrap { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+    .logo-mark {
+      width:28px; height:28px; border-radius:8px; display:grid; place-items:center; font-weight:800; color:#060911;
+      background:linear-gradient(135deg, var(--accent), var(--accent-2));
+    }
+    h1 { font-size:16px; }
+    .sub-tag { font-size:11px; color:var(--muted); }
+    .badge {
+      padding:4px 10px; border-radius:999px; font-size:11px; font-weight:600;
+      background:var(--surface-2); border:1px solid var(--line); color:var(--muted);
+    }
+    .badge.ok { color:#34d399; border-color:rgba(16,185,129,.35); background:rgba(16,185,129,.1); }
+    .badge.warn { color:#fbbf24; border-color:rgba(245,158,11,.35); background:rgba(245,158,11,.1); }
+    .badge.bad { color:#fb7185; border-color:rgba(244,63,94,.35); background:rgba(244,63,94,.1); }
+    .actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
+    button {
+      background:var(--surface-2); color:var(--text); border:1px solid var(--line);
+      border-radius:9px; padding:8px 13px; font-size:12px; font-weight:600; cursor:pointer;
+    }
+    button:hover { border-color:var(--accent); }
+    button.btn-primary { background:linear-gradient(135deg, #0284c7, #4f46e5); border:none; color:#fff; }
+    button.btn-go { background:#059669; border-color:#10b981; color:#fff; }
+    button.btn-stop { background:#e11d48; border-color:#fb7185; color:#fff; }
+
+    .hero-grid { display:grid; grid-template-columns:1.4fr 1fr; gap:14px; }
+    @media (max-width:980px) { .hero-grid { grid-template-columns:1fr; } }
+    .metrics-row { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; }
+    .m-card { background:var(--surface-2); border:1px solid var(--line); border-radius:11px; padding:12px; }
+    .m-lbl { font-size:11px; color:var(--muted); margin-bottom:4px; }
+    .m-val { font-size:18px; font-weight:700; }
+    .m-foot { font-size:11px; color:var(--muted); margin-top:4px; }
     .pos { color:#34d399; }
-    .neg { color:#f87171; }
-    .grid2 { display:grid; grid-template-columns:1.1fr 1fr; gap:10px; }
-    @media (max-width:960px) { .grid2 { grid-template-columns:1fr; } }
-    .title { font-size:14px; font-weight:700; display:flex; justify-content:space-between; align-items:center; border-bottom:1px solid var(--border); padding-bottom:7px; }
-    .fgrid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; }
-    @media (max-width:600px) { .fgrid { grid-template-columns:repeat(2,minmax(0,1fr)); } }
-    .field { display:flex; flex-direction:column; gap:3px; }
-    .field label { font-size:11px; color:var(--muted); }
-    input, select { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:6px 8px; font-size:12px; }
-    input[readonly] { opacity:.75; cursor:not-allowed; }
-    canvas#refChart { width:100%; height:290px; display:block; background:#070d19; border:1px solid var(--border); border-radius:8px; }
-    .twrap { overflow:auto; max-height:220px; border:1px solid var(--border); border-radius:8px; }
+    .neg { color:#fb7185; }
+
+    .two-col { display:grid; grid-template-columns:1.1fr 1fr; gap:14px; }
+    @media (max-width:980px) { .two-col { grid-template-columns:1fr; } }
+    .sec-head {
+      display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;
+      padding-bottom:8px; border-bottom:1px solid var(--line); font-weight:700; font-size:14px;
+    }
+    .form-grid { display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:9px; }
+    @media (max-width:600px) { .form-grid { grid-template-columns:repeat(2, minmax(0,1fr)); } }
+    .ctrl { display:flex; flex-direction:column; gap:4px; }
+    .ctrl label { font-size:11px; color:var(--muted); }
+    input, select {
+      width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line);
+      border-radius:8px; padding:7px 9px; font-size:12px;
+    }
+    input[readonly] { opacity:.7; cursor:not-allowed; }
+    canvas#refChart {
+      width:100%; height:300px; display:block; background:var(--bg);
+      border:1px solid var(--line); border-radius:10px;
+    }
+    .table-box { max-height:215px; overflow:auto; border:1px solid var(--line); border-radius:10px; }
     table { width:100%; border-collapse:collapse; font-size:12px; }
-    th, td { padding:6px 8px; border-bottom:1px solid var(--border); text-align:left; white-space:nowrap; }
-    th { background:var(--panel2); color:var(--muted); position:sticky; top:0; }
-    .logs { background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:8px; max-height:135px; overflow:auto; font-family:monospace; font-size:11px; color:#b7c8e6; }
-    .note { background:var(--panel2); border:1px dashed var(--border); border-radius:7px; padding:7px 9px; font-size:11px; color:var(--muted); }
+    th, td { padding:7px 9px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
+    th { background:var(--surface-2); color:var(--muted); position:sticky; top:0; }
+    .log-box {
+      background:var(--bg); border:1px solid var(--line); border-radius:10px;
+      padding:9px; max-height:130px; overflow:auto; font-family:monospace; font-size:11px; color:#cbd5e1;
+    }
+    .hint { background:var(--surface-2); border:1px dashed var(--line); border-radius:9px; padding:8px 10px; font-size:11px; color:var(--muted); }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="card topbar">
-      <div class="brand">
-        <h1>FlipCore Algo Terminal</h1>
-        <span id="modePill" class="pill">PAPER</span>
-        <span id="runPill" class="pill warn">STOPPED</span>
-        <span id="mktPill" class="pill">MARKET: --</span>
+  <div class="container">
+    <div class="panel nav">
+      <div class="brand-wrap">
+        <div class="logo-mark">F</div>
+        <div>
+          <h1>FlipCore Options Terminal</h1>
+          <div class="sub-tag">CE + PE Buy-Only Flip Engine • 09:15 Candle Ref</div>
+        </div>
+        <span id="modePill" class="badge">PAPER</span>
+        <span id="runPill" class="badge warn">STOPPED</span>
+        <span id="mktPill" class="badge">MARKET: --</span>
       </div>
-      <div class="row">
-        <button class="success" onclick="sendCtrl('start')">START</button>
-        <button class="danger" onclick="sendCtrl('stop')">STOP & EXIT DAY</button>
+      <div class="actions">
+        <button class="btn-go" onclick="sendCtrl('start')">START BOT</button>
+        <button class="btn-stop" onclick="sendCtrl('stop')">STOP & EXIT DAY</button>
         <button onclick="sendCtrl('reset')">RESET</button>
-        <button onclick="syncMarket()">SYNC 09:15 REF & KEYS</button>
+        <button onclick="syncMarket()">SYNC REF & KEYS</button>
       </div>
     </div>
 
-    <div class="kpis">
-      <div class="card kpi"><div class="lbl">Broker Capital / Margin</div><div id="kpiMargin" class="val">₹0.00</div><div id="kpiMarginSub" class="sub">Token: UNVERIFIED</div></div>
-      <div class="card kpi"><div class="lbl">Spot / Fixed Strike</div><div id="kpiSpot" class="val">--</div><div id="kpiRef" class="sub">Ref: -- | Fixed Strike: --</div></div>
-      <div class="card kpi"><div class="lbl">Active Position</div><div id="kpiPos" class="val">NONE</div><div id="kpiPosSub" class="sub">Entry: -- | LTP: --</div></div>
-      <div class="card kpi"><div class="lbl">Today PnL</div><div id="kpiPnl" class="val">₹0.00</div><div id="kpiPnlSub" class="sub">Realized: ₹0.00 | Unrealized: ₹0.00</div></div>
-      <div class="card kpi"><div class="lbl">Backtest PnL</div><div id="kpiBtPnl" class="val">₹0.00</div><div id="kpiBtSub" class="sub">Win/Loss: 0/0 | Trades: 0</div></div>
+    <div class="hero-grid">
+      <div class="panel">
+        <div class="sec-head">
+          <span>Live Session & Risk Telemetry</span>
+          <span class="badge ok">BUY-ONLY CE / PE</span>
+        </div>
+        <div class="metrics-row">
+          <div class="m-card"><div class="m-lbl">Margin / Capital</div><div id="kpiMargin" class="m-val">₹0.00</div><div id="kpiMarginSub" class="m-foot">Token: UNVERIFIED</div></div>
+          <div class="m-card"><div class="m-lbl">Index Spot</div><div id="kpiSpot" class="m-val">--</div><div id="kpiRef" class="m-foot">Ref: -- | Strike: --</div></div>
+          <div class="m-card"><div class="m-lbl">Active Leg</div><div id="kpiPos" class="m-val">NONE</div><div id="kpiPosSub" class="m-foot">Entry: -- | LTP: --</div></div>
+          <div class="m-card"><div class="m-lbl">Today PnL</div><div id="kpiPnl" class="m-val">₹0.00</div><div id="kpiPnlSub" class="m-foot">R: ₹0.00 | U: ₹0.00</div></div>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="sec-head">
+          <span>Backtest Scorecard</span>
+          <span id="btSourceBadge" class="badge">SOURCE: --</span>
+        </div>
+        <div class="metrics-row">
+          <div class="m-card"><div class="m-lbl">Backtest PnL</div><div id="kpiBtPnl" class="m-val">₹0.00</div><div id="kpiBtSub" class="m-foot">W/L: 0/0 | Trades: 0</div></div>
+          <div class="m-card"><div class="m-lbl">Expectancy / Trade</div><div id="kpiExp" class="m-val">₹0.00</div><div id="kpiSharpe" class="m-foot">Sharpe: 0.00</div></div>
+        </div>
+        <div id="btMetrics" class="hint">Max Profit: ₹0.00 | Max Loss: ₹0.00 • Click any backtest date to inspect trades.</div>
+      </div>
     </div>
 
-    <div class="card">
-      <div class="title">
-        <span>09:15 Session Live Chart & Reference Line Flip</span>
-        <span class="pill warn">Yellow = 09:15 1st Candle Close | &gt; Ref = BUY CE | &lt; Ref = BUY PE</span>
+    <div class="panel">
+      <div class="sec-head">
+        <span>09:15 Session Chart & Arrow Signals</span>
+        <span class="badge warn">Yellow = 09:15 Ref | ▲ CE Arrow | ▼ PE Arrow</span>
       </div>
       <canvas id="refChart"></canvas>
     </div>
 
-    <div class="card">
-      <div class="title">
-        <span>Today's Entry / Exit & Flip Tracker (Fixed Strike CE / PE)</span>
-        <span id="flipCountPill" class="pill">Events: 0</span>
+    <div class="panel">
+      <div class="sec-head">
+        <span>Today's Entry / Exit & Flip Log</span>
+        <span id="flipCountPill" class="badge">Events: 0</span>
       </div>
-      <div class="twrap" style="max-height:175px;">
+      <div class="table-box" style="max-height:175px;">
         <table>
-          <thead><tr><th>Time</th><th>Action</th><th>Contract</th><th>Entry Price</th><th>Exit Price</th><th>PnL</th><th>Note</th></tr></thead>
-          <tbody id="todayTradesBody"><tr><td colspan="7" style="color:var(--muted);">No entries/flips yet today</td></tr></tbody>
+          <thead><tr><th>Time</th><th>Action</th><th>Contract</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Note</th></tr></thead>
+          <tbody id="todayTradesBody"><tr><td colspan="7" style="color:var(--muted);">No session trades yet</td></tr></tbody>
         </table>
       </div>
     </div>
 
-    <div class="grid2">
-      <div class="card">
-        <div class="title"><span>Strategy Settings</span><span id="lotBadge" class="pill">Lot: 65</span></div>
-        <div class="fgrid">
-          <div class="field"><label>Mode</label><select id="cfgMode"><option value="PAPER">PAPER</option><option value="LIVE">LIVE</option></select></div>
-          <div class="field"><label>Index</label><select id="cfgIndex" onchange="onIdxChange()"><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option></select></div>
-          <div class="field"><label>Timeframe (Min)</label><select id="cfgTf"><option value="1">1</option><option value="5" selected>5</option><option value="15">15</option><option value="30">30</option><option value="60">60</option></select></div>
-          <div class="field"><label>Lots</label><input id="cfgLots" type="number" min="1" value="1" /></div>
-          <div class="field"><label>Prev Close (Fixed Strike Basis)</label><input id="cfgPrevClose" type="number" step="0.05" value="25698.05" /></div>
-          <div class="field"><label>Ref Line (09:15 Close)</label><input id="cfgRefLine" type="number" step="0.05" value="25598.25" /></div>
-          <div class="field"><label>Target Profit</label><input id="cfgTarget" type="number" step="1" value="0" /></div>
-          <div class="field"><label>Max Loss</label><input id="cfgMaxLoss" type="number" step="1" value="0" /></div>
-          <div class="field"><label>Init SL Pts</label><input id="cfgInitSl" type="number" step="0.5" value="0" /></div>
-          <div class="field"><label>Trail Step Pts</label><input id="cfgTrailStep" type="number" step="0.5" value="0" /></div>
-          <div class="field"><label>Open Time</label><input id="cfgOpenTime" type="text" value="09:15" /></div>
-          <div class="field"><label>Exit Time</label><input id="cfgCloseTime" type="text" value="15:25" /></div>
+    <div class="two-col">
+      <div class="panel">
+        <div class="sec-head"><span>Strategy Settings & Profit Lock</span><span id="lotBadge" class="badge">Lot: 65</span></div>
+        <div class="form-grid">
+          <div class="ctrl"><label>Mode</label><select id="cfgMode"><option value="PAPER">PAPER</option><option value="LIVE">LIVE</option></select></div>
+          <div class="ctrl"><label>Index</label><select id="cfgIndex" onchange="onIdxChange()"><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option></select></div>
+          <div class="ctrl"><label>Timeframe (Min)</label><select id="cfgTf"><option value="1">1</option><option value="5" selected>5</option><option value="15">15</option><option value="30">30</option><option value="60">60</option></select></div>
+          <div class="ctrl"><label>Lots</label><input id="cfgLots" type="number" min="1" value="1" /></div>
+          <div class="ctrl"><label>Prev Close</label><input id="cfgPrevClose" type="number" step="0.05" value="25698.05" /></div>
+          <div class="ctrl"><label>09:15 Ref Line</label><input id="cfgRefLine" type="number" step="0.05" value="25598.25" /></div>
+          <div class="ctrl"><label>Target Profit (₹)</label><input id="cfgTarget" type="number" step="1" value="1000" /></div>
+          <div class="ctrl"><label>Max Loss (₹)</label><input id="cfgMaxLoss" type="number" step="1" value="0" /></div>
+          <div class="ctrl"><label>Trail Active After (₹)</label><input id="cfgTrailAfter" type="number" step="10" value="0" /></div>
+          <div class="ctrl"><label>Trail Profit Step (₹)</label><input id="cfgTrailStep" type="number" step="10" value="0" /></div>
+          <div class="ctrl"><label>Open Time</label><input id="cfgOpenTime" type="text" value="09:15" /></div>
+          <div class="ctrl"><label>Exit Time</label><input id="cfgCloseTime" type="text" value="15:25" /></div>
         </div>
-        <div class="row">
-          <button class="primary" onclick="saveCfg()">SAVE CONFIG</button>
-          <button onclick="resolveKeys()">RESOLVE FIXED STRIKE KEYS</button>
+        <div class="actions">
+          <button class="btn-primary" onclick="saveCfg()">SAVE SETTINGS</button>
+          <button onclick="resolveKeys()">RESOLVE CE & PE KEYS</button>
         </div>
-        <div id="keyBasisNote" class="note">Live/Paper uses round(Prev Close). Backtest uses each day's own previous-day close strike.</div>
+        <div id="keyBasisNote" class="hint">Both CE and PE contracts for the strike are resolved and ready for directional buy-only flips.</div>
       </div>
 
-      <div class="card">
-        <div class="title">
-          <span>Upstox API & Keys</span>
-          <div class="row">
-            <span id="credLockBadge" class="pill live">LOCKED</span>
-            <button onclick="toggleCredLock()">UNLOCK / LOCK</button>
-            <span id="tokenBadge" class="pill warn">UNVERIFIED</span>
+      <div class="panel">
+        <div class="sec-head">
+          <span>Upstox Connection & Key Lock</span>
+          <div class="actions">
+            <span id="credLockBadge" class="badge ok">LOCKED</span>
+            <button onclick="toggleCredLock()">LOCK / UNLOCK</button>
+            <span id="tokenBadge" class="badge warn">UNVERIFIED</span>
           </div>
         </div>
-        <div class="fgrid">
-          <div class="field"><label>API Key</label><input id="upApiKey" type="text" readonly /></div>
-          <div class="field"><label>API Secret</label><input id="upApiSecret" type="password" readonly /></div>
-          <div class="field"><label>Redirect URI</label><input id="upRedirectUri" type="text" value="https://127.0.0.1/callback" /></div>
-          <div class="field" style="grid-column:span 2;"><label>Access Token</label><input id="upAccessToken" type="password" readonly /></div>
-          <div class="field"><label>Auth Code</label><input id="upAuthCode" type="text" /></div>
-          <div class="field"><label>CE Key</label><input id="cfgCeKey" type="text" /></div>
-          <div class="field" style="grid-column:span 2;"><label>PE Key</label><input id="cfgPeKey" type="text" /></div>
+        <div class="form-grid">
+          <div class="ctrl"><label>API Key</label><input id="upApiKey" type="text" readonly /></div>
+          <div class="ctrl"><label>API Secret</label><input id="upApiSecret" type="password" readonly /></div>
+          <div class="ctrl"><label>Redirect URI</label><input id="upRedirectUri" type="text" value="https://127.0.0.1/callback" /></div>
+          <div class="ctrl" style="grid-column:span 2;"><label>Access Token</label><input id="upAccessToken" type="password" readonly /></div>
+          <div class="ctrl"><label>Auth Code</label><input id="upAuthCode" type="text" /></div>
+          <div class="ctrl"><label>CE Key</label><input id="cfgCeKey" type="text" /></div>
+          <div class="ctrl" style="grid-column:span 2;"><label>PE Key</label><input id="cfgPeKey" type="text" /></div>
         </div>
-        <div class="row">
-          <button class="primary" onclick="verifyToken()">VERIFY TOKEN & CAPITAL</button>
+        <div class="actions">
+          <button class="btn-primary" onclick="verifyToken()">VERIFY & LOAD CAPITAL</button>
           <button onclick="getAuthUrl()">LOGIN URL</button>
           <button onclick="exchangeCode()">EXCHANGE CODE</button>
         </div>
-        <div class="logs" id="logBox"></div>
+        <div class="log-box" id="logBox"></div>
       </div>
     </div>
 
-    <div class="card">
-      <div class="title"><span>Backtest Report (Per-Day Prev Close Strike)</span><span id="btSourceBadge" class="pill">SOURCE: --</span></div>
-      <div class="row">
-        <div class="field" style="width:120px;"><label>Days</label><input id="btDays" type="number" min="1" max="365" value="20" /></div>
-        <label style="display:flex;gap:5px;align-items:center;font-size:12px;"><input id="btFirstCandleRef" type="checkbox" checked /> 09:15 1st Candle Close Ref</label>
-        <label style="display:flex;gap:5px;align-items:center;font-size:12px;"><input id="btDeductCharges" type="checkbox" /> Deduct Charges</label>
-        <button class="primary" onclick="runBt()">RUN BACKTEST</button>
+    <div class="panel">
+      <div class="sec-head"><span>Backtest Lab — Monthly, Daily & Per-Trade Drilldown</span></div>
+      <div class="actions">
+        <div class="ctrl" style="width:120px;"><label>Lookback Days</label><input id="btDays" type="number" min="1" max="365" value="20" /></div>
+        <label style="display:flex;gap:6px;align-items:center;font-size:12px;"><input id="btFirstCandleRef" type="checkbox" checked /> 09:15 1st Candle Close Ref</label>
+        <label style="display:flex;gap:6px;align-items:center;font-size:12px;"><input id="btDeductCharges" type="checkbox" /> Deduct Charges & Taxes</label>
+        <button class="btn-primary" onclick="runBt()">RUN BACKTEST</button>
       </div>
-      <div id="btMetrics" class="note">Sharpe: 0.00 | Expectancy: ₹0.00 | Max Profit: ₹0.00 | Max Loss: ₹0.00</div>
-      <div class="grid2">
-        <div class="twrap"><table><thead><tr><th>Month</th><th>Trades</th><th>W/L</th><th>PnL</th><th>Cum</th></tr></thead><tbody id="monthlyBody"></tbody></table></div>
-        <div class="twrap"><table><thead><tr><th>Date</th><th>Day Strike</th><th>Ref</th><th>Trades</th><th>PnL</th><th>Reason</th></tr></thead><tbody id="dailyBody"></tbody></table></div>
+      <div class="two-col">
+        <div class="table-box"><table><thead><tr><th>Month</th><th>Trades</th><th>W/L</th><th>PnL</th><th>Cum PnL</th></tr></thead><tbody id="monthlyBody"></tbody></table></div>
+        <div class="table-box"><table><thead><tr><th>Date</th><th>Strike</th><th>Ref</th><th>Trades</th><th>PnL</th><th>Exit Reason</th></tr></thead><tbody id="dailyBody"></tbody></table></div>
       </div>
-      <div class="card" style="background:var(--panel2);">
-        <div class="title">
-          <span id="selectedDayTitle">Selected Day Trade Details (Click any Date row above)</span>
-          <span id="selectedDaySummary" class="pill">Trades: 0</span>
+      <div class="panel" style="background:var(--surface-2);">
+        <div class="sec-head">
+          <span id="selectedDayTitle">Selected Day Trade Breakdown</span>
+          <span id="selectedDaySummary" class="badge">Trades: 0</span>
         </div>
-        <div class="twrap" style="max-height:190px;">
+        <div class="table-box" style="max-height:190px;">
           <table>
-            <thead><tr><th>#</th><th>Contract</th><th>Entry Time</th><th>Entry Price</th><th>Exit Time</th><th>Exit Price</th><th>PnL</th><th>Reason</th></tr></thead>
-            <tbody id="dayTradesBody"><tr><td colspan="8" style="color:var(--muted);">Click a date in the Daily table to inspect entries, flips, exits, and PnL</td></tr></tbody>
+            <thead><tr><th>#</th><th>Contract</th><th>Entry Time</th><th>Entry Px</th><th>Exit Time</th><th>Exit Px</th><th>PnL</th><th>Reason</th></tr></thead>
+            <tbody id="dayTradesBody"><tr><td colspan="8" style="color:var(--muted);">Click a date above to inspect trade legs</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -174,8 +237,7 @@
 
   <script>
     let cfgDirty = false, manualChart = false, credLocked = true;
-    let curRef = 25598.25, chartTitle = "09:15 Session Live Chart", chartCandles = [], chartSignals = [];
-    let btDailyCache = [];
+    let curRef = 25598.25, chartTitle = "09:15 Session Chart", chartCandles = [], chartSignals = [], btDailyCache = [];
 
     const fmtRs = n => (Number(n || 0) < 0 ? "-" : "") + "₹" + Math.abs(Number(n || 0)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -186,7 +248,7 @@
       credLocked = Boolean(locked);
       ["upApiKey", "upApiSecret", "upAccessToken"].forEach(id => { const el = document.getElementById(id); if (el) el.readOnly = credLocked; });
       credLockBadge.textContent = credLocked ? "LOCKED" : "UNLOCKED";
-      credLockBadge.className = "pill " + (credLocked ? "live" : "warn");
+      credLockBadge.className = "badge " + (credLocked ? "ok" : "warn");
     }
 
     async function toggleCredLock() {
@@ -195,22 +257,38 @@
       await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ credentials_locked: nextLock }) });
     }
 
+    function drawArrow(ctx, x, y, isUp) {
+      ctx.save();
+      ctx.fillStyle = isUp ? "#10b981" : "#f43f5e";
+      ctx.beginPath();
+      if (isUp) {
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 6, y + 11);
+        ctx.lineTo(x + 6, y + 11);
+      } else {
+        ctx.moveTo(x, y);
+        ctx.lineTo(x - 6, y - 11);
+        ctx.lineTo(x + 6, y - 11);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     function drawChart() {
-      const cv = document.getElementById("refChart");
-      if (!cv) return;
+      const cv = document.getElementById("refChart"); if (!cv) return;
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(280, cv.clientWidth || 600), h = cv.clientHeight || 290;
+      const w = Math.max(280, cv.clientWidth || 600), h = cv.clientHeight || 300;
       cv.width = w * dpr; cv.height = h * dpr;
-      const ctx = cv.getContext("2d");
-      ctx.save(); ctx.scale(dpr, dpr);
-      ctx.fillStyle = "#070d19"; ctx.fillRect(0, 0, w, h);
+      const ctx = cv.getContext("2d"); ctx.save(); ctx.scale(dpr, dpr);
+      ctx.fillStyle = "#060911"; ctx.fillRect(0, 0, w, h);
 
       const cs = chartCandles.length ? chartCandles : [{ time: "09:15", open: curRef - 8, high: curRef + 6, low: curRef - 12, close: curRef }];
-      const padL = 12, padR = 74, padT = 26, padB = 24;
+      const padL = 12, padR = 76, padT = 26, padB = 24;
       const pw = Math.max(50, w - padL - padR), ph = Math.max(50, h - padT - padB);
       let minP = curRef, maxP = curRef;
       cs.forEach(c => { minP = Math.min(minP, Number(c.low ?? c.close)); maxP = Math.max(maxP, Number(c.high ?? c.close)); });
-      const padP = Math.max(8, (maxP - minP) * 0.12);
+      const padP = Math.max(8, (maxP - minP) * 0.14);
       const yMin = minP - padP, yMax = maxP + padP;
       const toY = p => padT + ((yMax - Number(p)) / (yMax - yMin || 1)) * ph;
 
@@ -218,28 +296,26 @@
       ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.moveTo(padL, yRef); ctx.lineTo(w - padR, yRef); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = "#facc15"; ctx.fillRect(w - padR + 2, yRef - 9, padR - 4, 18);
-      ctx.fillStyle = "#070d19"; ctx.font = "bold 10px monospace"; ctx.fillText(Number(curRef).toFixed(2), w - padR + 4, yRef + 3);
+      ctx.fillStyle = "#060911"; ctx.font = "bold 10px monospace"; ctx.fillText(Number(curRef).toFixed(2), w - padR + 4, yRef + 3);
 
-      ctx.fillStyle = "#e6eefc"; ctx.font = "bold 11px sans-serif";
-      ctx.fillText(`${chartTitle} | 09:15 Ref: ${Number(curRef).toFixed(2)}`, padL, 15);
+      ctx.fillStyle = "#f1f5f9"; ctx.font = "bold 11px sans-serif";
+      ctx.fillText(`${chartTitle} | Ref: ${Number(curRef).toFixed(2)}`, padL, 15);
 
       const stepX = pw / Math.max(1, cs.length), cw = Math.max(2.5, Math.min(12, stepX * 0.6)), xMap = {};
       cs.forEach((c, i) => {
-        const cx = padL + i * stepX + stepX * 0.5;
-        xMap[c.time] = cx;
+        const cx = padL + i * stepX + stepX * 0.5; xMap[c.time] = cx;
         const o = Number(c.open ?? c.close), cl = Number(c.close), hi = Number(c.high ?? Math.max(o, cl)), lo = Number(c.low ?? Math.min(o, cl));
-        const col = cl >= o ? "#10b981" : "#ef4444";
+        const col = cl >= o ? "#10b981" : "#f43f5e";
         ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(cx, toY(hi)); ctx.lineTo(cx, toY(lo)); ctx.stroke();
         ctx.fillStyle = col; ctx.fillRect(cx - cw * 0.5, Math.min(toY(o), toY(cl)), cw, Math.max(2, Math.abs(toY(cl) - toY(o))));
-        if (i % Math.max(1, Math.floor(cs.length / 6)) === 0) { ctx.fillStyle = "#8fa3c4"; ctx.font = "10px monospace"; ctx.fillText(c.time || "", cx - 12, h - 7); }
+        if (i % Math.max(1, Math.floor(cs.length / 6)) === 0) { ctx.fillStyle = "#94a3b8"; ctx.font = "10px monospace"; ctx.fillText(c.time || "", cx - 12, h - 7); }
       });
 
+      // Clean arrow markers only (no text labels)
       (chartSignals || []).forEach(s => {
         const sx = xMap[s.time]; if (sx === undefined) return;
-        const sy = toY(s.price), isCE = s.side === "CE", tag = isCE ? "BUY CE" : "BUY PE";
-        const tw = ctx.measureText(tag).width + 8, ty = isCE ? Math.min(h - padB - 14, sy + 7) : Math.max(padT + 2, sy - 18);
-        ctx.fillStyle = isCE ? "#059669" : "#dc2626"; ctx.fillRect(sx - tw * 0.5, ty, tw, 14);
-        ctx.fillStyle = "#fff"; ctx.font = "bold 9px sans-serif"; ctx.fillText(tag, sx - tw * 0.5 + 4, ty + 10);
+        const sy = toY(s.price), isCE = s.side === "CE";
+        drawArrow(ctx, sx, isCE ? Math.min(h - padB - 12, sy + 6) : Math.max(padT + 12, sy - 6), isCE);
       });
       ctx.restore();
     }
@@ -248,8 +324,8 @@
       if (!c || (cfgDirty && !force)) return;
       cfgMode.value = c.mode || "PAPER"; cfgIndex.value = c.index || "NIFTY"; cfgTf.value = String(c.timeframe_min ?? 5);
       cfgLots.value = c.lots || 1; cfgPrevClose.value = c.prev_close ?? 25698.05; cfgRefLine.value = c.ref_line ?? 25598.25;
-      cfgTarget.value = c.target_profit ?? 0; cfgMaxLoss.value = Math.abs(Number(c.max_loss ?? 0));
-      cfgInitSl.value = c.init_sl_pts ?? 0; cfgTrailStep.value = c.trail_step_pts ?? 0;
+      cfgTarget.value = c.target_profit ?? 1000; cfgMaxLoss.value = Math.abs(Number(c.max_loss ?? 0));
+      cfgTrailAfter.value = c.trail_active_after ?? 0; cfgTrailStep.value = c.trail_profit_step ?? 0;
       cfgOpenTime.value = c.open_time || "09:15"; cfgCloseTime.value = c.close_time || "15:25";
       upRedirectUri.value = c.upstox_redirect_uri || "https://127.0.0.1/callback";
       cfgCeKey.value = c.ce_instrument_key || ""; cfgPeKey.value = c.pe_instrument_key || "";
@@ -268,23 +344,22 @@
         fillForm(c, false);
         modePill.textContent = c.mode || "PAPER";
         runPill.textContent = s.stopped_for_day ? "DAY CLOSED" : (s.running ? "RUNNING" : "STOPPED");
-        runPill.className = "pill " + (s.stopped_for_day ? "stop" : (s.running ? "live" : "warn"));
+        runPill.className = "badge " + (s.stopped_for_day ? "bad" : (s.running ? "ok" : "warn"));
         mktPill.textContent = "MARKET: " + (s.market_status || "--");
         kpiMargin.textContent = fmtRs(s.broker_margin || 0);
         kpiMarginSub.textContent = "Token: " + (s.token_status || "UNVERIFIED") + (s.token_user ? ` (${s.token_user})` : "");
         tokenBadge.textContent = s.token_status || "UNVERIFIED";
-        tokenBadge.className = "pill " + (s.token_status === "VALID" ? "live" : "warn");
+        tokenBadge.className = "badge " + (s.token_status === "VALID" ? "ok" : "warn");
 
         curRef = Number(c.ref_line || 25598.25);
-        const spot = Number(s.index_ltp || curRef);
-        kpiSpot.textContent = spot.toFixed(2);
-        kpiRef.textContent = `Ref: ${curRef.toFixed(2)} | Fixed Strike: ${s.fixed_strike || "--"}`;
+        kpiSpot.textContent = Number(s.index_ltp || curRef).toFixed(2);
+        kpiRef.textContent = `Ref: ${curRef.toFixed(2)} | Strike: ${s.fixed_strike || "--"}`;
         kpiPos.textContent = s.active_contract || s.position || "NONE";
         kpiPosSub.textContent = `Entry: ${Number(s.entry_price || 0).toFixed(2)} | LTP: ${Number(s.current_option_ltp || 0).toFixed(2)}`;
 
         const tot = Number(s.total_pnl || 0);
         kpiPnl.textContent = fmtRs(tot); setPnl(kpiPnl, tot);
-        kpiPnlSub.textContent = `Realized: ${fmtRs(s.realized_pnl || 0)} | Unrealized: ${fmtRs(s.unrealized_pnl || 0)}`;
+        kpiPnlSub.textContent = `R: ${fmtRs(s.realized_pnl || 0)} | U: ${fmtRs(s.unrealized_pnl || 0)}`;
         if (s.key_basis_note) keyBasisNote.textContent = s.key_basis_note;
 
         const tt = s.today_trades || [];
@@ -296,7 +371,7 @@
             <td>${ev.exit_price !== null ? Number(ev.exit_price).toFixed(2) : "--"}</td>
             <td class="${Number(ev.pnl || 0) >= 0 ? 'pos' : 'neg'}">${ev.pnl !== null ? fmtRs(ev.pnl) : "--"}</td>
             <td>${esc(ev.note)}</td>
-          </tr>`).join("") : `<tr><td colspan="7" style="color:var(--muted);">No entries/flips yet today</td></tr>`;
+          </tr>`).join("") : `<tr><td colspan="7" style="color:var(--muted);">No session trades yet</td></tr>`;
 
         if (!manualChart && Array.isArray(s.chart_candles) && s.chart_candles.length) {
           chartCandles = s.chart_candles; chartSignals = s.chart_signals || [];
@@ -313,8 +388,8 @@
         mode: cfgMode.value, index: cfgIndex.value, timeframe_min: Number(cfgTf.value || 5),
         lots: Number(cfgLots.value || 1), prev_close: Number(cfgPrevClose.value || 25698.05),
         ref_line: Number(cfgRefLine.value || 25598.25), target_profit: Number(cfgTarget.value || 0),
-        max_loss: Number(cfgMaxLoss.value || 0), init_sl_pts: Number(cfgInitSl.value || 0),
-        trail_step_pts: Number(cfgTrailStep.value || 0), open_time: cfgOpenTime.value, close_time: cfgCloseTime.value,
+        max_loss: Number(cfgMaxLoss.value || 0), trail_active_after: Number(cfgTrailAfter.value || 0),
+        trail_profit_step: Number(cfgTrailStep.value || 0), open_time: cfgOpenTime.value, close_time: cfgCloseTime.value,
         upstox_redirect_uri: upRedirectUri.value.trim(), ce_instrument_key: cfgCeKey.value.trim(),
         pe_instrument_key: cfgPeKey.value.trim(), manual_locked: false, credentials_locked: credLocked,
       };
@@ -378,19 +453,15 @@
     function renderSelectedDayTrades(r) {
       if (!r) return;
       const details = r.trade_details || [];
-      selectedDayTitle.textContent = `Day Breakdown: ${r.date} | Strike ${r.strike_used} (PrevClose ${Number(r.prev_close_used || 0).toFixed(2)}) | Ref ${Number(r.ref_used || 0).toFixed(2)}`;
-      selectedDaySummary.textContent = `Trades: ${details.length} | Day PnL: ${fmtRs(r.pnl || 0)}`;
-      dayTradesBody.innerHTML = details.length ? details.map((t, idx_t) => `
+      selectedDayTitle.textContent = `Day Breakdown: ${r.date} • Strike ${r.strike_used} • Ref ${Number(r.ref_used || 0).toFixed(2)}`;
+      selectedDaySummary.textContent = `Trades: ${details.length} | PnL: ${fmtRs(r.pnl || 0)}`;
+      dayTradesBody.innerHTML = details.length ? details.map((t, i) => `
         <tr>
-          <td>${idx_t + 1}</td>
-          <td><b>${esc(t.contract || t.strike)}</b></td>
-          <td>${esc(t.entry_time)}</td>
-          <td>${Number(t.entry_price || 0).toFixed(2)}</td>
-          <td>${esc(t.exit_time)}</td>
+          <td>${i + 1}</td><td><b>${esc(t.contract || t.strike)}</b></td><td>${esc(t.entry_time)}</td>
+          <td>${Number(t.entry_price || 0).toFixed(2)}</td><td>${esc(t.exit_time)}</td>
           <td>${Number(t.exit_price || 0).toFixed(2)}</td>
-          <td class="${Number(t.pnl || 0) >= 0 ? 'pos' : 'neg'}">${fmtRs(t.pnl || 0)}</td>
-          <td>${esc(t.reason)}</td>
-        </tr>`).join("") : `<tr><td colspan="8" style="color:var(--muted);">No trades executed on ${esc(r.date)}</td></tr>`;
+          <td class="${Number(t.pnl || 0) >= 0 ? 'pos' : 'neg'}">${fmtRs(t.pnl || 0)}</td><td>${esc(t.reason)}</td>
+        </tr>`).join("") : `<tr><td colspan="8" style="color:var(--muted);">No trades on ${esc(r.date)}</td></tr>`;
     }
 
     async function runBt() {
@@ -400,36 +471,29 @@
           index: cfgIndex.value, timeframe_min: Number(cfgTf.value || 5), lots: Number(cfgLots.value || 1),
           prev_close: Number(cfgPrevClose.value || 25698.05), ref_line: Number(cfgRefLine.value || 25598.25),
           target_profit: Number(cfgTarget.value || 0), max_loss: Number(cfgMaxLoss.value || 0),
-          init_sl_pts: Number(cfgInitSl.value || 0), trail_step_pts: Number(cfgTrailStep.value || 0),
+          trail_active_after: Number(cfgTrailAfter.value || 0), trail_profit_step: Number(cfgTrailStep.value || 0),
           days: Number(btDays.value || 20), use_day_first_candle_ref: btFirstCandleRef.checked, deduct_charges: btDeductCharges.checked,
         }),
       })).json();
       btSourceBadge.textContent = "SOURCE: " + (d.data_source || "--");
       if (!d.ok) return alert(d.error || "Backtest failed");
       kpiBtPnl.textContent = fmtRs(d.overall_pnl || 0); setPnl(kpiBtPnl, d.overall_pnl || 0);
-      kpiBtSub.textContent = `Win/Loss: ${d.win_days || 0}/${d.loss_days || 0} | Trades: ${d.total_trades || 0}`;
-      btMetrics.textContent = `Sharpe: ${Number(d.sharpe_ratio || 0).toFixed(2)} | Expectancy: ${fmtRs(d.expectancy || 0)} | Max Profit: ${fmtRs(d.max_profit || 0)} | Max Loss: ${fmtRs(d.max_loss_metric || 0)}`;
+      kpiBtSub.textContent = `W/L: ${d.win_days || 0}/${d.loss_days || 0} | Trades: ${d.total_trades || 0}`;
+      kpiExp.textContent = fmtRs(d.expectancy || 0);
+      kpiSharpe.textContent = `Sharpe: ${Number(d.sharpe_ratio || 0).toFixed(2)}`;
+      btMetrics.textContent = `Max Profit: ${fmtRs(d.max_profit || 0)} | Max Loss: ${fmtRs(d.max_loss_metric || 0)} • Click any date row below`;
       monthlyBody.innerHTML = (d.monthly || []).map(m => `<tr><td>${esc(m.month)}</td><td>${m.trades}</td><td>${m.win_days}W/${m.loss_days}L</td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.pnl)}</td><td class="${m.cum_pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.cum_pnl)}</td></tr>`).join("");
-
       btDailyCache = d.daily || [];
-      dailyBody.innerHTML = btDailyCache.map((r, i) => `
-        <tr style="cursor:pointer" onclick="pickDayByIndex(${i})">
-          <td><u>${esc(r.date)}</u></td><td>${esc(r.strike_used)}</td><td>${Number(r.ref_used).toFixed(2)}</td>
-          <td>${r.trades}</td><td class="${r.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(r.pnl)}</td><td>${esc(r.exit_reason)}</td>
-        </tr>`).join("");
+      dailyBody.innerHTML = btDailyCache.map((r, i) => `<tr style="cursor:pointer" onclick="pickDayByIndex(${i})"><td><u>${esc(r.date)}</u></td><td>${esc(r.strike_used)}</td><td>${Number(r.ref_used).toFixed(2)}</td><td>${r.trades}</td><td class="${r.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(r.pnl)}</td><td>${esc(r.exit_reason)}</td></tr>`).join("");
       if (btDailyCache.length) pickDayByIndex(btDailyCache.length - 1);
     }
 
-    function pickDayByIndex(idx_i) {
-      const r = btDailyCache[idx_i];
-      if (!r) return;
-      manualChart = true;
-      curRef = Number(r.ref_used || curRef);
-      chartCandles = r.candles || [];
-      chartSignals = r.signals || [];
-      chartTitle = `${cfgIndex.value} (${cfgTf.value}m) - ${r.date} [Strike ${r.strike_used}]`;
-      drawChart();
-      renderSelectedDayTrades(r);
+    function pickDayByIndex(i) {
+      const r = btDailyCache[i]; if (!r) return;
+      manualChart = true; curRef = Number(r.ref_used || curRef);
+      chartCandles = r.candles || []; chartSignals = r.signals || [];
+      chartTitle = `${cfgIndex.value} (${cfgTf.value}m) - ${r.date} [${r.strike_used}]`;
+      drawChart(); renderSelectedDayTrades(r);
     }
 
     document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", () => { if (el.id.startsWith("cfg") || el.id.startsWith("up")) cfgDirty = true; }));
