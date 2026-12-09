@@ -311,7 +311,6 @@
         if (i % Math.max(1, Math.floor(cs.length / 6)) === 0) { ctx.fillStyle = "#94a3b8"; ctx.font = "10px monospace"; ctx.fillText(c.time || "", cx - 12, h - 7); }
       });
 
-      // Clean arrow markers only (no text labels)
       (chartSignals || []).forEach(s => {
         const sx = xMap[s.time]; if (sx === undefined) return;
         const sy = toY(s.price), isCE = s.side === "CE";
@@ -351,9 +350,9 @@
         tokenBadge.textContent = s.token_status || "UNVERIFIED";
         tokenBadge.className = "badge " + (s.token_status === "VALID" ? "ok" : "warn");
 
-        curRef = Number(c.ref_line || 25598.25);
-        kpiSpot.textContent = Number(s.index_ltp || curRef).toFixed(2);
-        kpiRef.textContent = `Ref: ${curRef.toFixed(2)} | Strike: ${s.fixed_strike || "--"}`;
+        if (!manualChart) curRef = Number(c.ref_line || 25598.25);
+        kpiSpot.textContent = Number(s.index_ltp || Number(c.ref_line || 25598.25)).toFixed(2);
+        kpiRef.textContent = `Ref: ${Number(c.ref_line || 25598.25).toFixed(2)} | Strike: ${s.fixed_strike || "--"}`;
         kpiPos.textContent = s.active_contract || s.position || "NONE";
         kpiPosSub.textContent = `Entry: ${Number(s.entry_price || 0).toFixed(2)} | LTP: ${Number(s.current_option_ltp || 0).toFixed(2)}`;
 
