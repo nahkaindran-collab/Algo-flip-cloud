@@ -623,7 +623,7 @@ def sync_ref(idx, session_date_str=None):
     except Exception:
         pass
 
-    add_log(f"{idx} Sync -> PrevClose={float(cfg['prev_close']):.2f} => Strike={st['fixed_strike']} (CE & PE Ready) | Ref={float(cfg['ref_line']):.2f}")
+    add_log(f"{idx} Sync -> PrevClose={float(cfg['prev_close']):.2f} => Strike={st['fixed_strike']} | Ref={float(cfg['ref_line']):.2f}")
     return {
         "prev_close": round(float(cfg["prev_close"]), 2),
         "ref_line": round(float(cfg["ref_line"]), 2),
@@ -869,18 +869,25 @@ def calc_report_metrics(daily_rows, all_trades, overall_pnl):
 def _compute_day_prev_closes(all_sorted_days, by_day_1m, daily_candles, fallback_pc):
     day_close_map = {}
     for c in (daily_candles or []):
-        if c.get("date") and _num(c.get("close")) is not None:
-            day_close_map[c["date"]] = float(c["close"])
-    for ds, bars in by_day_1m.items():
+        d_s = str(c.get("date") or "").strip()
+        cl_v = _num(c.get("close"))
+        if d_s and cl_v is not None and cl_v > 0:
+            day_close_map[d_s] = round(float(cl_v), 2)
+    for ds, bars in (by_day_1m or {}).items():
         if ds not in day_close_map and bars:
-            day_close_map[ds] = float(bars[-1]["close"])
+            last_cl = _num(bars[-1].get("close"))
+            if last_cl is not None and last_cl > 0:
+                day_close_map[ds] = round(float(last_cl), 2)
+
+    ordered_dates = sorted(set(list(day_close_map.keys()) + list(all_sorted_days)))
     prev_close_for_day = {}
-    last_known = float(fallback_pc)
-    for idx_i, ds in enumerate(all_sorted_days):
-        if idx_i > 0 and all_sorted_days[idx_i - 1] in day_close_map:
-            last_known = day_close_map[all_sorted_days[idx_i - 1]]
-        prev_close_for_day[ds] = round(last_known, 2)
-    return prev_close_for_day
+    last_known = round(float(fallback_pc), 2)
+    for d_s in ordered_dates:
+        prev_close_for_day[d_s] = last_known
+        if d_s in day_close_map:
+            last_known = day_close_map[d_s]
+
+    return {ds: prev_close_for_day.get(ds, round(float(fallback_pc), 2)) for ds in all_sorted_days}
 
 
 def _build_option_bar_lookup(opt_bars, tf_min):
@@ -1092,8 +1099,9 @@ def api_bt():
         for ds in sel_days:
             pc_for_day = day_prev_closes.get(ds, fallback_pc)
             strike_v = get_rounded_strike(pc_for_day, idx)
+            day_dt = datetime.strptime(ds, "%Y-%m-%d").date()
             try:
-                ki = resolve_option_keys(idx, strike_v, ref_date=datetime.strptime(ds, "%Y-%m-%d").date(), apply_to_cfg=False)
+                ki = resolve_option_keys(idx, strike_v, ref_date=day_dt, apply_to_cfg=False)
                 ce_k, pe_k = ki.get("ce_instrument_key") or "", ki.get("pe_instrument_key") or ""
                 day_meta[ds] = (strike_v, pc_for_day, ce_k, pe_k)
                 if ce_k:
@@ -1123,7 +1131,12 @@ def api_bt():
 
         for ds in sel_days:
             strike_v, pc_for_day, ce_k, pe_k = day_meta[ds]
-            res_day = _backtest_single_day(ds, by_day_1m[ds], strike_v, [x for x in opt_map.get(ce_k, []) if x["date"] == ds], [x for x in opt_map.get(pe_k, []) if x["date"] == ds], bt_params)
+            res_day = _backtest_single_day(
+                ds, by_day_1m[ds], strike_v,
+                [x for x in opt_map.get(ce_k, []) if x["date"] == ds],
+                [x for x in opt_map.get(pe_k, []) if x["date"] == ds],
+                bt_params
+            )
             if not res_day:
                 continue
             dpnl = res_day["pnl"]
@@ -1154,7 +1167,7 @@ def api_bt():
 
         metrics = calc_report_metrics(daily, all_trades_flat, gross_all)
         return jsonify({
-            "ok": True, "data_source": f"UPSTOX_{tf_min}M_REAL_LEG_ENGINE",
+            "ok": True, "data_source": f"UPSTOX_{tf_min}M_PER_DAY_ISOLATED",
             "overall_pnl": gross_all, "sharpe_ratio": metrics["sharpe_ratio"],
             "expectancy": metrics["expectancy"], "max_profit": metrics["max_profit"],
             "max_loss_metric": metrics["max_loss"], "total_trades": metrics["total_trades"],
