@@ -95,7 +95,7 @@
         <div class="logo-mark">F</div>
         <div>
           <h1>FlipCore Options Terminal</h1>
-          <div class="sub-tag">CE + PE Buy-Only Flip Engine • 09:15 Candle Ref</div>
+          <div class="sub-tag">05:00 AM Arm • 09:15 Candle Ref • DB Paper Report</div>
         </div>
         <span id="modePill" class="badge">PAPER</span>
         <span id="runPill" class="badge warn">STOPPED</span>
@@ -157,6 +157,38 @@
       </div>
     </div>
 
+    <div class="panel">
+      <div class="sec-head">
+        <span>Database Paper Trade Report (1M / 2M / 6M / 1Y / 2Y / Custom Days)</span>
+        <span id="paperReportSummary" class="badge ok">Paper PnL: ₹0.00 | Trades: 0</span>
+      </div>
+      <div class="actions">
+        <div class="ctrl" style="width:170px;">
+          <label>Period Preset</label>
+          <select id="repPreset" onchange="applyRepPreset()">
+            <option value="30">1 Month (30d)</option>
+            <option value="60">2 Months (60d)</option>
+            <option value="180">6 Months (180d)</option>
+            <option value="365" selected>1 Year (365d)</option>
+            <option value="730">2 Years (730d)</option>
+            <option value="custom">Custom Days</option>
+          </select>
+        </div>
+        <div class="ctrl" style="width:120px;"><label>Days</label><input id="repDays" type="number" min="1" max="1095" value="365" /></div>
+        <div class="ctrl" style="width:130px;">
+          <label>Mode</label>
+          <select id="repMode"><option value="PAPER" selected>PAPER</option><option value="LIVE">LIVE</option></select>
+        </div>
+        <button class="btn-primary" onclick="loadPaperReport()">LOAD PAPER REPORT</button>
+      </div>
+      <div class="table-box" style="max-height:220px;">
+        <table>
+          <thead><tr><th>Date</th><th>Time</th><th>Mode</th><th>Index</th><th>Expiry</th><th>Contract</th><th>Action</th><th>Entry</th><th>Exit</th><th>Spot</th><th>PnL</th></tr></thead>
+          <tbody id="paperReportBody"><tr><td colspan="11" style="color:var(--muted);">Click LOAD PAPER REPORT to view saved database trades</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
     <div class="two-col">
       <div class="panel">
         <div class="sec-head"><span>Strategy Settings & Profit Lock</span><span id="lotBadge" class="badge">Lot: 65</span></div>
@@ -171,14 +203,17 @@
           <div class="ctrl"><label>Max Loss (₹)</label><input id="cfgMaxLoss" type="number" step="1" value="0" /></div>
           <div class="ctrl"><label>Trail Active After (₹)</label><input id="cfgTrailAfter" type="number" step="10" value="0" /></div>
           <div class="ctrl"><label>Trail Profit Step (₹)</label><input id="cfgTrailStep" type="number" step="10" value="0" /></div>
-          <div class="ctrl"><label>Open Time</label><input id="cfgOpenTime" type="text" value="09:15" /></div>
+          <div class="ctrl"><label>Arm Time</label><input id="cfgArmTime" type="text" value="05:00" /></div>
+          <div class="ctrl"><label>Open / Exit Time</label><input id="cfgOpenTime" type="text" value="09:15" /></div>
+        </div>
+        <div class="form-grid">
           <div class="ctrl"><label>Exit Time</label><input id="cfgCloseTime" type="text" value="15:25" /></div>
         </div>
         <div class="actions">
           <button class="btn-primary" onclick="saveCfg()">SAVE SETTINGS</button>
           <button onclick="resolveKeys()">RESOLVE CE & PE KEYS</button>
         </div>
-        <div id="keyBasisNote" class="hint">Expiry date & strike contracts are matched for each session.</div>
+        <div id="keyBasisNote" class="hint">Armed from 05:00 AM; trades from 09:15 open using current expiry & DB journal.</div>
       </div>
 
       <div class="panel">
@@ -211,7 +246,7 @@
     <div class="panel">
       <div class="sec-head"><span>Backtest Lab — Monthly, Daily & Per-Trade Drilldown</span></div>
       <div class="actions">
-        <div class="ctrl" style="width:120px;"><label>Lookback Days</label><input id="btDays" type="number" min="1" max="365" value="20" /></div>
+        <div class="ctrl" style="width:120px;"><label>Lookback Days</label><input id="btDays" type="number" min="1" max="730" value="20" /></div>
         <label style="display:flex;gap:6px;align-items:center;font-size:12px;"><input id="btFirstCandleRef" type="checkbox" checked /> 09:15 1st Candle Close Ref</label>
         <label style="display:flex;gap:6px;align-items:center;font-size:12px;"><input id="btDeductCharges" type="checkbox" /> Deduct Charges & Taxes</label>
         <button class="btn-primary" onclick="runBt()">RUN BACKTEST</button>
@@ -243,6 +278,34 @@
     const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const setPnl = (el, v) => { el.classList.remove("pos", "neg"); if (Number(v) > 0) el.classList.add("pos"); else if (Number(v) < 0) el.classList.add("neg"); };
     const onIdxChange = () => { const m = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 }; document.getElementById("lotBadge").textContent = "Lot: " + (m[document.getElementById("cfgIndex").value] || 65); };
+
+    function applyRepPreset() {
+      const v = repPreset.value;
+      if (v !== "custom") repDays.value = v;
+    }
+
+    async function loadPaperReport() {
+      const d = Number(repDays.value || 365);
+      const m = repMode.value || "PAPER";
+      const res = await (await fetch(`/api/paper-report?days=${encodeURIComponent(d)}&mode=${encodeURIComponent(m)}`)).json();
+      if (!res.ok) return alert(res.error || "Failed to load report");
+      paperReportSummary.textContent = `${res.mode} (${res.days}d) PnL: ${fmtRs(res.total_pnl || 0)} | W/L: ${res.win_trades || 0}/${res.loss_trades || 0} | Rows: ${(res.trades || []).length}`;
+      const rows = res.trades || [];
+      paperReportBody.innerHTML = rows.length ? rows.map(r => `
+        <tr>
+          <td>${esc(r.session_date)}</td>
+          <td>${esc(String(r.logged_at || "").slice(11, 19))}</td>
+          <td>${esc(r.mode)}</td>
+          <td>${esc(r.index_name)}</td>
+          <td>${esc(fmtExpiry(r.expiry))}</td>
+          <td><b>${esc(r.contract)}</b></td>
+          <td>${esc(r.action)}</td>
+          <td>${r.entry_price !== null && r.entry_price !== undefined ? Number(r.entry_price).toFixed(2) : "--"}</td>
+          <td>${r.exit_price !== null && r.exit_price !== undefined ? Number(r.exit_price).toFixed(2) : "--"}</td>
+          <td>${r.spot_price ? Number(r.spot_price).toFixed(2) : "--"}</td>
+          <td class="${Number(r.pnl || 0) >= 0 ? 'pos' : 'neg'}">${r.pnl !== null && r.pnl !== undefined ? fmtRs(r.pnl) : "--"}</td>
+        </tr>`).join("") : `<tr><td colspan="11" style="color:var(--muted);">No saved trades in DB for ${m} in last ${d} days</td></tr>`;
+    }
 
     function fmtExpiry(expStr) {
       if (!expStr) return "--";
@@ -329,7 +392,7 @@
       cfgLots.value = c.lots || 1; cfgPrevClose.value = c.prev_close ?? 25698.05; cfgRefLine.value = c.ref_line ?? 25598.25;
       cfgTarget.value = c.target_profit ?? 1000; cfgMaxLoss.value = Math.abs(Number(c.max_loss ?? 0));
       cfgTrailAfter.value = c.trail_active_after ?? 0; cfgTrailStep.value = c.trail_profit_step ?? 0;
-      cfgOpenTime.value = c.open_time || "09:15"; cfgCloseTime.value = c.close_time || "15:25";
+      cfgArmTime.value = c.arm_time || "05:00"; cfgOpenTime.value = c.open_time || "09:15"; cfgCloseTime.value = c.close_time || "15:25";
       upRedirectUri.value = c.upstox_redirect_uri || "https://127.0.0.1/callback";
       cfgCeKey.value = c.ce_instrument_key || ""; cfgPeKey.value = c.pe_instrument_key || "";
       lotBadge.textContent = "Lot: " + (c.lot_size || 65);
@@ -394,7 +457,8 @@
         lots: Number(cfgLots.value || 1), prev_close: Number(cfgPrevClose.value || 25698.05),
         ref_line: Number(cfgRefLine.value || 25598.25), target_profit: Number(cfgTarget.value || 0),
         max_loss: Number(cfgMaxLoss.value || 0), trail_active_after: Number(cfgTrailAfter.value || 0),
-        trail_profit_step: Number(cfgTrailStep.value || 0), open_time: cfgOpenTime.value, close_time: cfgCloseTime.value,
+        trail_profit_step: Number(cfgTrailStep.value || 0), arm_time: cfgArmTime.value,
+        open_time: cfgOpenTime.value, close_time: cfgCloseTime.value,
         upstox_redirect_uri: upRedirectUri.value.trim(), ce_instrument_key: cfgCeKey.value.trim(),
         pe_instrument_key: cfgPeKey.value.trim(), manual_locked: false, credentials_locked: credLocked,
       };
@@ -467,7 +531,7 @@
           <td>${Number(t.entry_price || 0).toFixed(2)}</td><td>${esc(t.exit_time)}</td>
           <td>${Number(t.exit_price || 0).toFixed(2)}</td>
           <td class="${Number(t.pnl || 0) >= 0 ? 'pos' : 'neg'}">${fmtRs(t.pnl || 0)}</td><td>${esc(t.reason)}</td>
-        </tr>`).join("") : `<tr><td colspan="8" style="color:var(--muted);">No trades on ${esc(r.date)}</td></tr>`;
+        </tr>`).join("") : `<tr><td colspan="8" style="color:var(--muted);">${esc(r.exit_reason || "No trades on " + r.date)}</td></tr>`;
     }
 
     async function runBt() {
@@ -505,7 +569,7 @@
 
     document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", () => { if (el.id.startsWith("cfg") || el.id.startsWith("up")) cfgDirty = true; }));
     window.addEventListener("resize", drawChart);
-    refreshStatus(); setInterval(refreshStatus, 3000);
+    refreshStatus(); loadPaperReport(); setInterval(refreshStatus, 3000);
   </script>
 </body>
 </html>
