@@ -95,7 +95,7 @@
         <div class="logo-mark">F</div>
         <div>
           <h1>FlipCore Options Terminal</h1>
-          <div class="sub-tag">05:00 AM Arm Once • Auto-Trade @ 09:15 • Refresh-Safe DB State</div>
+          <div class="sub-tag">05:00 AM Arm Once • Auto-Trade @ 09:15 • PAPER & LIVE Broker Orders</div>
         </div>
         <span id="modePill" class="badge">PAPER</span>
         <span id="runPill" class="badge warn">STOPPED</span>
@@ -399,9 +399,9 @@
       lotBadge.textContent = "Lot: " + (c.lot_size || 65);
       expiryPill.textContent = "EXPIRY: " + fmtExpiry(c.active_expiry);
       applyCredLockUI(c.credentials_locked !== undefined ? c.credentials_locked : true);
-      if (c.upstox_api_key && !upApiKey.value) upApiKey.value = c.upstox_api_key;
-      if (c.upstox_api_secret && !upApiSecret.value) upApiSecret.value = c.upstox_api_secret;
-      if (c.upstox_access_token && !upAccessToken.value) upAccessToken.value = c.upstox_access_token;
+      if (c.upstox_api_key) upApiKey.value = c.upstox_api_key;
+      if (c.upstox_api_secret) upApiSecret.value = c.upstox_api_secret;
+      if (c.upstox_access_token) upAccessToken.value = c.upstox_access_token;
     }
 
     async function refreshStatus() {
@@ -462,28 +462,27 @@
         open_time: cfgOpenTime.value, close_time: cfgCloseTime.value,
         upstox_redirect_uri: upRedirectUri.value.trim(), ce_instrument_key: cfgCeKey.value.trim(),
         pe_instrument_key: cfgPeKey.value.trim(), manual_locked: false, credentials_locked: credLocked,
+        upstox_api_key: upApiKey.value.trim(),
+        upstox_api_secret: upApiSecret.value.trim(),
+        upstox_access_token: upAccessToken.value.trim(),
       };
-      if (!credLocked) {
-        if (upApiKey.value.trim()) payload.upstox_api_key = upApiKey.value.trim();
-        if (upApiSecret.value.trim()) payload.upstox_api_secret = upApiSecret.value.trim();
-        if (upAccessToken.value.trim()) payload.upstox_access_token = upAccessToken.value.trim();
-      }
       const d = await (await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).json();
       cfgDirty = false; fillForm(d.config, true); await refreshStatus();
     }
 
     async function verifyToken() {
       manualChart = false;
-      const payload = { credentials_locked: credLocked };
-      if (!credLocked) {
-        payload.upstox_api_key = upApiKey.value.trim();
-        payload.upstox_api_secret = upApiSecret.value.trim();
-        payload.upstox_access_token = upAccessToken.value.trim();
-      }
+      const payload = {
+        credentials_locked: true,
+        upstox_api_key: upApiKey.value.trim(),
+        upstox_api_secret: upApiSecret.value.trim(),
+        upstox_access_token: upAccessToken.value.trim(),
+      };
       const d = await (await fetch("/api/verify-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).json();
       if (d.ce_instrument_key) cfgCeKey.value = d.ce_instrument_key;
       if (d.pe_instrument_key) cfgPeKey.value = d.pe_instrument_key;
       if (d.ref_line) cfgRefLine.value = d.ref_line;
+      cfgDirty = false;
       await refreshStatus();
       alert(d.valid ? `Verified: ${d.user || ""} | Capital: ${fmtRs(d.broker_margin || 0)}` : (d.message || "Invalid"));
     }
