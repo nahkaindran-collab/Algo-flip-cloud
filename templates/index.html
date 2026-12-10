@@ -72,7 +72,7 @@
       width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line);
       border-radius:8px; padding:7px 9px; font-size:12px;
     }
-    input[readonly] { opacity:.7; cursor:not-allowed; }
+    input[readonly] { opacity:.75; cursor:not-allowed; }
     canvas#refChart {
       width:100%; height:300px; display:block; background:var(--bg);
       border:1px solid var(--line); border-radius:10px;
@@ -95,7 +95,7 @@
         <div class="logo-mark">F</div>
         <div>
           <h1>FlipCore Options Terminal</h1>
-          <div class="sub-tag">05:00 AM Arm • Whipsaw Buffer • Max Loss Guard • DB Report</div>
+          <div class="sub-tag">05:00 AM Arm Once • Auto-Trade @ 09:15 • Refresh-Safe DB State</div>
         </div>
         <span id="modePill" class="badge">PAPER</span>
         <span id="runPill" class="badge warn">STOPPED</span>
@@ -213,7 +213,7 @@
           <button class="btn-primary" onclick="saveCfg()">SAVE SETTINGS</button>
           <button onclick="resolveKeys()">RESOLVE CE & PE KEYS</button>
         </div>
-        <div id="keyBasisNote" class="hint">Buffer avoids choppy flips near Ref; Max Loss & Max Flips cap downside risk.</div>
+        <div id="keyBasisNote" class="hint">Armed once after 05:00 AM -> Auto-trades from 09:15 AM even after refresh.</div>
       </div>
 
       <div class="panel">
@@ -399,10 +399,9 @@
       lotBadge.textContent = "Lot: " + (c.lot_size || 65);
       expiryPill.textContent = "EXPIRY: " + fmtExpiry(c.active_expiry);
       applyCredLockUI(c.credentials_locked !== undefined ? c.credentials_locked : true);
-      if (!credLocked) {
-        if (c.upstox_api_key && !upApiKey.value) upApiKey.value = c.upstox_api_key;
-        if (c.upstox_access_token && !upAccessToken.value) upAccessToken.value = c.upstox_access_token;
-      }
+      if (c.upstox_api_key && !upApiKey.value) upApiKey.value = c.upstox_api_key;
+      if (c.upstox_api_secret && !upApiSecret.value) upApiSecret.value = c.upstox_api_secret;
+      if (c.upstox_access_token && !upAccessToken.value) upAccessToken.value = c.upstox_access_token;
     }
 
     async function refreshStatus() {
@@ -411,8 +410,8 @@
         const c = d.config || {}, s = d.state || {};
         fillForm(c, false);
         modePill.textContent = c.mode || "PAPER";
-        runPill.textContent = s.stopped_for_day ? "DAY CLOSED" : (s.running ? "RUNNING" : "STOPPED");
-        runPill.className = "badge " + (s.stopped_for_day ? "bad" : (s.running ? "ok" : "warn"));
+        runPill.textContent = s.stopped_for_day ? "DAY CLOSED" : (s.running ? "RUNNING" : (s.armed ? "ARMED" : "STOPPED"));
+        runPill.className = "badge " + (s.stopped_for_day ? "bad" : ((s.running || s.armed) ? "ok" : "warn"));
         mktPill.textContent = "MARKET: " + (s.market_status || "--");
         expiryPill.textContent = "EXPIRY: " + fmtExpiry(c.active_expiry || s.active_expiry);
         kpiMargin.textContent = fmtRs(s.broker_margin || 0);
