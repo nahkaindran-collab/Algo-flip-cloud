@@ -41,7 +41,7 @@
     .ctrl label { font-size:11px; color:var(--muted); }
     input, select { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font-size:12px; }
     input[readonly], input:disabled { opacity:.65; cursor:not-allowed; }
-    canvas#refChart { width:100%; height:300px; display:block; background:var(--bg); border:1px solid var(--line); border-radius:10px; }
+    canvas#refChart, canvas#btCurve { width:100%; height:260px; display:block; background:var(--bg); border:1px solid var(--line); border-radius:10px; }
     .table-box { max-height:215px; overflow:auto; border:1px solid var(--line); border-radius:10px; }
     table { width:100%; border-collapse:collapse; font-size:12px; }
     th, td { padding:7px 9px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
@@ -57,7 +57,7 @@
         <div class="logo-mark">F</div>
         <div>
           <h1>FlipCore Options Terminal</h1>
-          <div class="sub-tag">Zero Defaults • Custom TF • Strict Key Lock • Arm Once @ 05:00 → Auto @ 09:15</div>
+          <div class="sub-tag">Zero Defaults • Strict Key Lock • Backtest Report • Arm @ 05:00 → Auto @ 09:15</div>
         </div>
         <span id="modePill" class="badge">PAPER</span>
         <span id="runPill" class="badge warn">STOPPED</span>
@@ -96,6 +96,27 @@
           <thead><tr><th>Time</th><th>Action</th><th>Contract</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Note</th></tr></thead>
           <tbody id="todayTradesBody"><tr><td colspan="7" style="color:var(--muted);">No session trades yet</td></tr></tbody>
         </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="sec-head"><span>Backtest Lab & Report</span><span id="btSummaryPill" class="badge ok">PnL: ₹0.00 | Trades: 0</span></div>
+      <div class="actions">
+        <div class="ctrl" style="width:115px;"><label>Days</label><input id="btDays" type="number" min="1" max="730" value="20" /></div>
+        <div class="ctrl" style="width:115px;"><label>TF (Min)</label><input id="btTf" type="number" min="1" max="240" value="5" /></div>
+        <div class="ctrl" style="width:115px;"><label>Lots</label><input id="btLots" type="number" min="1" value="1" /></div>
+        <div class="ctrl" style="width:160px;"><label>Charges</label><select id="btCharges"><option value="0" selected>Gross PnL</option><option value="1">Deduct Charges</option></select></div>
+        <button class="btn-primary" onclick="runBacktest()">RUN BACKTEST</button>
+        <button onclick="loadBtHistory()">HISTORY</button>
+      </div>
+      <canvas id="btCurve"></canvas>
+      <div class="two-col">
+        <div class="table-box">
+          <table><thead><tr><th>Month</th><th>Trades</th><th>W/L</th><th>PnL</th><th>Cum PnL</th></tr></thead><tbody id="btMonthlyBody"><tr><td colspan="5" style="color:var(--muted);">Run backtest</td></tr></tbody></table>
+        </div>
+        <div class="table-box">
+          <table><thead><tr><th>Date</th><th>Strike</th><th>Expiry</th><th>Trades</th><th>PnL</th><th>Reason</th></tr></thead><tbody id="btDailyBody"><tr><td colspan="6" style="color:var(--muted);">Run backtest</td></tr></tbody></table>
+        </div>
       </div>
     </div>
 
@@ -184,7 +205,7 @@
 
   <script>
     let cfgDirty = false, credLocked = true, credManualUnlocked = false;
-    let curRef = 0, chartTitle = "09:15 Session Chart", chartCandles = [], chartSignals = [];
+    let curRef = 0, chartTitle = "09:15 Session Chart", chartCandles = [], chartSignals = [], btDaily = [];
 
     const fmtRs = n => (Number(n || 0) < 0 ? "-" : "") + "₹" + Math.abs(Number(n || 0)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -208,13 +229,48 @@
       const nextLock = !credLocked;
       credManualUnlocked = !nextLock;
       applyCredLockUI(nextLock);
-      const r = await fetch("/api/credentials-lock", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ locked: nextLock })
-      });
+      const r = await fetch("/api/credentials-lock", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ locked: nextLock }) });
       const d = await r.json();
       if (d && d.ok) applyCredLockUI(Boolean(d.credentials_locked));
       if (!nextLock) document.getElementById("upApiKey")?.focus();
+    }
+
+    function drawBtCurve() {
+      const cv = btCurve; if (!cv) return;
+      const dpr = window.devicePixelRatio || 1;
+      const w = Math.max(280, cv.clientWidth || 600), h = cv.clientHeight || 260;
+      cv.width = w * dpr; cv.height = h * dpr;
+      const ctx = cv.getContext("2d"); ctx.save(); ctx.scale(dpr, dpr);
+      ctx.fillStyle = "#060911"; ctx.fillRect(0, 0, w, h);
+      if (!btDaily.length) { ctx.fillStyle = "#94a3b8"; ctx.fillText("No backtest curve yet", 16, 28); ctx.restore(); return; }
+      const vals = btDaily.map(d => Number(d.cum_pnl || 0));
+      const minV = Math.min(0, ...vals), maxV = Math.max(0, ...vals);
+      const padL = 14, padR = 14, padT = 20, padB = 22, pw = w - padL - padR, ph = h - padT - padB;
+      const toY = v => padT + ((maxV - v) / (maxV - minV || 1)) * ph;
+      ctx.strokeStyle = "#334155"; ctx.beginPath(); ctx.moveTo(padL, toY(0)); ctx.lineTo(w - padR, toY(0)); ctx.stroke();
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 2; ctx.beginPath();
+      vals.forEach((v, i) => { const x = padL + (i / Math.max(1, vals.length - 1)) * pw, y = toY(v); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
+      ctx.stroke(); ctx.restore();
+    }
+
+    async function runBacktest() {
+      btSummaryPill.textContent = "Running...";
+      const res = await (await fetch("/api/backtest", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ index: cfgIndex.value, days: Number(btDays.value || 20), timeframe_min: Number(btTf.value || 5), lots: Number(btLots.value || 1), deduct_charges: btCharges.value === "1" })
+      })).json();
+      if (!res.ok) { btSummaryPill.textContent = res.error || "Failed"; return; }
+      btSummaryPill.textContent = `PnL: ${fmtRs(res.overall_pnl)} | Trades: ${res.total_trades} | W/L: ${res.win_days}/${res.loss_days}`;
+      btDaily = res.daily || [];
+      btMonthlyBody.innerHTML = (res.monthly || []).map(m => `<tr><td>${esc(m.month)}</td><td>${m.trades}</td><td>${m.win_days}/${m.loss_days}</td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.pnl)}</td><td>${fmtRs(m.cum_pnl)}</td></tr>`).join("") || `<tr><td colspan="5">No rows</td></tr>`;
+      btDailyBody.innerHTML = btDaily.map(d => `<tr><td>${esc(d.date)}</td><td>${d.strike_used}</td><td>${esc(d.expiry_label)}</td><td>${d.trades}</td><td class="${d.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(d.pnl)}</td><td>${esc(d.exit_reason)}</td></tr>`).join("") || `<tr><td colspan="6">No rows</td></tr>`;
+      drawBtCurve();
+    }
+
+    async function loadBtHistory() {
+      const res = await (await fetch("/api/backtest-history")).json();
+      if (!res.ok) return;
+      btSummaryPill.textContent = "Saved Runs: " + (res.runs || []).length;
     }
 
     async function loadPaperReport() {
@@ -249,23 +305,18 @@
     function drawChart() {
       const cv = refChart; if (!cv) return;
       const dpr = window.devicePixelRatio || 1;
-      const w = Math.max(280, cv.clientWidth || 600), h = cv.clientHeight || 300;
+      const w = Math.max(280, cv.clientWidth || 600), h = cv.clientHeight || 260;
       cv.width = w * dpr; cv.height = h * dpr;
       const ctx = cv.getContext("2d"); ctx.save(); ctx.scale(dpr, dpr);
       ctx.fillStyle = "#060911"; ctx.fillRect(0, 0, w, h);
       const cs = chartCandles.length ? chartCandles : [{ time: "09:15", open: curRef, high: curRef, low: curRef, close: curRef }];
-      const padL = 12, padR = 76, padT = 26, padB = 24;
-      const pw = Math.max(50, w - padL - padR), ph = Math.max(50, h - padT - padB);
+      const padL = 12, padR = 76, padT = 26, padB = 24, pw = Math.max(50, w - padL - padR), ph = Math.max(50, h - padT - padB);
       let minP = curRef, maxP = curRef;
       cs.forEach(c => { minP = Math.min(minP, Number(c.low ?? c.close)); maxP = Math.max(maxP, Number(c.high ?? c.close)); });
-      const padP = Math.max(8, (maxP - minP) * 0.14);
-      const yMin = minP - padP, yMax = maxP + padP;
-      const toY = p => padT + ((yMax - Number(p)) / (yMax - yMin || 1)) * ph;
-      const yRef = toY(curRef);
-      ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-      ctx.beginPath(); ctx.moveTo(padL, yRef); ctx.lineTo(w - padR, yRef); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = "#facc15"; ctx.fillRect(w - padR + 2, yRef - 9, padR - 4, 18);
-      ctx.fillStyle = "#060911"; ctx.font = "bold 10px monospace"; ctx.fillText(Number(curRef).toFixed(2), w - padR + 4, yRef + 3);
+      const padP = Math.max(8, (maxP - minP) * 0.14), yMin = minP - padP, yMax = maxP + padP;
+      const toY = p => padT + ((yMax - Number(p)) / (yMax - yMin || 1)) * ph, yRef = toY(curRef);
+      ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(padL, yRef); ctx.lineTo(w - padR, yRef); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = "#facc15"; ctx.fillRect(w - padR + 2, yRef - 9, padR - 4, 18); ctx.fillStyle = "#060911"; ctx.font = "bold 10px monospace"; ctx.fillText(Number(curRef).toFixed(2), w - padR + 4, yRef + 3);
       ctx.fillStyle = "#f1f5f9"; ctx.font = "bold 11px sans-serif"; ctx.fillText(`${chartTitle} | Ref: ${Number(curRef).toFixed(2)}`, padL, 15);
       const stepX = pw / Math.max(1, cs.length), cw = Math.max(2.5, Math.min(12, stepX * 0.6)), xMap = {};
       cs.forEach((c, i) => {
@@ -281,9 +332,7 @@
 
     function fillForm(c, force = false) {
       if (!c) return;
-      if (!credManualUnlocked) {
-        applyCredLockUI(c.credentials_locked !== undefined ? c.credentials_locked : true);
-      }
+      if (!credManualUnlocked) applyCredLockUI(c.credentials_locked !== undefined ? c.credentials_locked : true);
       if (!cfgDirty || force) {
         if (c.upstox_api_key) upApiKey.value = c.upstox_api_key;
         if (c.upstox_api_secret) upApiSecret.value = c.upstox_api_secret;
@@ -395,14 +444,9 @@
     async function exchangeCode() {
       const d = await (await fetch("/api/upstox/exchange-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: upAuthCode.value.trim(), upstox_api_key: upApiKey.value.trim(), upstox_api_secret: upApiSecret.value.trim(), upstox_redirect_uri: upRedirectUri.value.trim() }) })).json();
       if (d.ok && d.access_token) {
-        upAccessToken.value = d.access_token;
-        credManualUnlocked = false;
-        applyCredLockUI(true);
-        await refreshStatus();
-        alert("Token saved & locked!");
-      } else {
-        alert(d.error || "Unlock credentials first.");
-      }
+        upAccessToken.value = d.access_token; credManualUnlocked = false; applyCredLockUI(true);
+        await refreshStatus(); alert("Token saved & locked!");
+      } else { alert(d.error || "Unlock credentials first."); }
     }
 
     async function sendCtrl(cmd) {
@@ -414,7 +458,7 @@
     document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", () => {
       if (el.id.startsWith("cfg") || el.id.startsWith("up")) cfgDirty = true;
     }));
-    window.addEventListener("resize", drawChart);
+    window.addEventListener("resize", () => { drawChart(); drawBtCurve(); });
     refreshStatus(); loadPaperReport(); setInterval(refreshStatus, 3000);
   </script>
 </body>
