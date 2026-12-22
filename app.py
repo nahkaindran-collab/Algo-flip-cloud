@@ -288,13 +288,11 @@ def load_runtime_snapshot():
                 saved_cfg = json.loads(r_cfg["v"])
             if r_st and r_st["v"]:
                 saved_st = json.loads(r_st["v"])
-
             if (not saved_cfg or not saved_st) and os.path.exists(BACKUP_JSON_PATH):
                 with open(BACKUP_JSON_PATH, "r", encoding="utf-8") as f:
                     bak = json.load(f)
                 saved_cfg = saved_cfg or bak.get("cfg")
                 saved_st = saved_st or bak.get("st")
-
             if isinstance(saved_cfg, dict):
                 for k, v in saved_cfg.items():
                     if k in ("upstox_api_key", "upstox_api_secret", "upstox_access_token") and not str(v or "").strip() and str(cfg.get(k) or "").strip():
@@ -316,10 +314,6 @@ def load_runtime_snapshot():
 
 
 def _update_credentials_if_unlocked(payload):
-    """
-    Never erase or overwrite API Key / API Secret / Access Token while credentials_locked is True.
-    Only allow changes when the user explicitly unlocked credentials.
-    """
     if bool(cfg.get("credentials_locked", True)):
         return False
     changed = False
@@ -378,15 +372,10 @@ def persist_daily_session():
                     realized_pnl, unrealized_pnl, total_pnl, trades_count, stop_reason, updated_at
                 ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(session_date, mode, index_name) DO UPDATE SET
-                    expiry=excluded.expiry,
-                    strike=excluded.strike,
-                    ref_line=excluded.ref_line,
-                    realized_pnl=excluded.realized_pnl,
-                    unrealized_pnl=excluded.unrealized_pnl,
-                    total_pnl=excluded.total_pnl,
-                    trades_count=excluded.trades_count,
-                    stop_reason=excluded.stop_reason,
-                    updated_at=excluded.updated_at
+                    expiry=excluded.expiry, strike=excluded.strike, ref_line=excluded.ref_line,
+                    realized_pnl=excluded.realized_pnl, unrealized_pnl=excluded.unrealized_pnl,
+                    total_pnl=excluded.total_pnl, trades_count=excluded.trades_count,
+                    stop_reason=excluded.stop_reason, updated_at=excluded.updated_at
             """, (sess_d, mode_s, idx_s, exp_s, strike_i, ref_v, r_pnl, u_pnl, t_pnl, t_cnt, s_rsn, now_s))
         save_runtime_snapshot()
     except Exception as e:
@@ -446,6 +435,13 @@ def format_contract_name(idx, exp_str, strike_v, side_v):
     if exp_lbl and exp_lbl != "--":
         return f"{norm_idx(idx)} {exp_lbl} {int(strike_v)} {side_v}"
     return f"{int(strike_v)}{side_v}"
+
+
+def estimate_expiry_for_date(idx, d_obj):
+    idx = norm_idx(idx)
+    target_wd = 3 if idx in ("NIFTY", "BANKNIFTY") else 4
+    offset = (target_wd - d_obj.weekday()) % 7
+    return d_obj + timedelta(days=offset)
 
 
 def _num(v):
@@ -621,7 +617,6 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
     if idempotency_key and _already_executed_order_key(idempotency_key):
         add_log(f"LIVE IDEMPOTENCY SKIP: {idempotency_key}")
         return True, "ALREADY_EXECUTED"
-
     tok = (cfg.get("upstox_access_token") or "").strip()
     inst_key = (cfg.get("ce_instrument_key") if side_side == "CE" else cfg.get("pe_instrument_key") or "").strip()
     if not tok or not inst_key:
@@ -629,19 +624,10 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
         add_log(f"LIVE ORDER FAILED: {err_msg}")
         record_today_event("ORDER_FAILED", side_side, None, None, None, err_msg)
         return False, err_msg
-
     payload = {
-        "quantity": int(qty),
-        "product": "I",
-        "validity": "DAY",
-        "price": 0,
-        "tag": "FLIPCORE",
-        "instrument_token": inst_key,
-        "order_type": "MARKET",
-        "transaction_type": transaction_type,
-        "disclosed_quantity": 0,
-        "trigger_price": 0,
-        "is_amo": False,
+        "quantity": int(qty), "product": "I", "validity": "DAY", "price": 0, "tag": "FLIPCORE",
+        "instrument_token": inst_key, "order_type": "MARKET", "transaction_type": transaction_type,
+        "disclosed_quantity": 0, "trigger_price": 0, "is_amo": False,
     }
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json", "Content-Type": "application/json"}
     try:
@@ -719,8 +705,12 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True, strict_da
         if exp_dt and exp_dt >= anchor_d:
             candidates.append((exp_dt, side, r))
     if not candidates:
-        return {"ok": False, "error": f"No active contract for {idx} {int(strike_num)}", "lot_size": get_lot_size(idx), "expiry": "", "ce_instrument_key": "", "pe_instrument_key": ""}
+        est_exp = estimate_expiry_for_date(idx, anchor_d).strftime("%Y-%m-%d")
+        return {"ok": False, "error": f"No active contract for {idx} {int(strike_num)}", "lot_size": get_lot_size(idx), "expiry": est_exp, "ce_instrument_key": "", "pe_instrument_key": ""}
     chosen_exp = min(x[0] for x in candidates)
+    if strict_date and anchor_d < today_d and (chosen_exp - anchor_d).days > 10:
+        est_exp = estimate_expiry_for_date(idx, anchor_d).strftime("%Y-%m-%d")
+        return {"ok": False, "error": "Expired contract", "lot_size": get_lot_size(idx), "expiry": est_exp, "ce_instrument_key": "", "pe_instrument_key": ""}
     exp_str = chosen_exp.strftime("%Y-%m-%d")
     ce_row = next((x[2] for x in candidates if x[0] == chosen_exp and x[1] == "CE"), None)
     pe_row = next((x[2] for x in candidates if x[0] == chosen_exp and x[1] == "PE"), None)
@@ -842,6 +832,61 @@ def _record_live_1m_tick(date_s, spot_val):
         _live_1m_today.append({"date": date_s, "time": tm, "open": round(open_px, 2), "high": round(max(open_px, px), 2), "low": round(min(open_px, px), 2), "close": px})
 
 
+def _fetch_upstox_range_chunk(enc_key, interval_path, from_s, to_s, headers):
+    for u in (
+        f"https://api.upstox.com/v2/historical-candle/{enc_key}/{interval_path}/{to_s}/{from_s}",
+        f"https://api.upstox.com/v3/historical-candle/{enc_key}/{interval_path}/{to_s}/{from_s}",
+    ):
+        try:
+            r = _http_session.get(u, headers=headers, timeout=5)
+            if r.status_code == 200:
+                body = r.json() or {}
+                data = body.get("data") or {}
+                candles = data.get("candles") if isinstance(data, dict) else body.get("candles")
+                return _parse_upstox_candles(candles or [])
+        except Exception:
+            pass
+    return []
+
+
+def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, token="", bypass_cache=False):
+    tok = (token or cfg.get("upstox_access_token") or "").strip()
+    if not tok or not inst_key:
+        return []
+    days_clamped = max(1, min(int(days or 5), 1825))
+    cache_key = (tok[-12:], inst_key, unit, str(interval), days_clamped)
+    cached = _hist_cache.get(cache_key)
+    if not bypass_cache and cached and (time.time() - cached["ts"]) < 300:
+        return cached["rows"]
+    enc_key = requests.utils.quote(inst_key, safe="")
+    headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
+    iv_paths = ["day"] if unit == "days" else (["1minute", "1minutes"] if str(interval) == "1" else [f"{interval}minute"])
+    chunk_days = 365 if unit == "days" else 30
+    span = max(14, int(days_clamped * 1.45) + 10)
+    end_d = ist_now().date()
+    start_d = end_d - timedelta(days=span)
+    ranges = []
+    cur_end = end_d
+    while cur_end >= start_d:
+        cur_start = max(start_d, cur_end - timedelta(days=chunk_days))
+        ranges.append((cur_start.strftime("%Y-%m-%d"), cur_end.strftime("%Y-%m-%d")))
+        cur_end = cur_start - timedelta(days=1)
+    merged = {}
+    for iv in iv_paths:
+        rows_all = []
+        with ThreadPoolExecutor(max_workers=min(6, max(1, len(ranges)))) as pool:
+            futs = [pool.submit(_fetch_upstox_range_chunk, enc_key, iv, fs, ts, headers) for fs, ts in ranges]
+            for fut in as_completed(futs):
+                rows_all.extend(fut.result())
+        if rows_all:
+            for item in rows_all:
+                merged[f"{item['date']} {item['time']}"] = item
+            break
+    result = sorted(merged.values(), key=lambda x: f"{x['date']} {x['time']}")
+    _hist_cache[cache_key] = {"ts": time.time(), "rows": result}
+    return result
+
+
 def refresh_current_day_chart(force=False, update_ref=False):
     global _last_chart_sync_ts
     if not force and (time.time() - _last_chart_sync_ts) < 3.0 and st.get("chart_candles"):
@@ -935,17 +980,14 @@ def step_engine_if_due():
                     st["running"] = False
             elif not st.get("active_session_date"):
                 st["active_session_date"] = today_s
-
             if mkt_open and (st.get("armed") or st.get("armed_date") == today_s) and not st.get("stopped_for_day") and not st.get("running"):
                 st["armed"] = True
                 st["armed_date"] = today_s
                 st["running"] = True
                 add_log("09:15 Market Open -> Auto-Engaging Armed Bot")
-
             if float(cfg.get("prev_close") or 0.0) > 0:
                 st["fixed_strike"] = get_rounded_strike(cfg.get("prev_close"), cfg.get("index"))
             refresh_current_day_chart(force=False, update_ref=not cfg.get("manual_locked"))
-
             if st["stopped_for_day"]:
                 st["running"] = False
                 persist_daily_session()
@@ -955,7 +997,6 @@ def step_engine_if_due():
             if (time.time() - float(st.get("last_tick_ts") or 0.0)) < 3.0:
                 return
             st["last_tick_ts"] = time.time()
-
             tok = (cfg.get("upstox_access_token") or "").strip()
             idx_now = norm_idx(cfg["index"])
             idx_key = UPSTOX_IDX_KEYS.get(idx_now, "")
@@ -965,23 +1006,19 @@ def step_engine_if_due():
             exp_s = cfg.get("active_expiry") or st.get("active_expiry") or ""
             max_flips = max(0, int(cfg.get("max_flips_per_day") or 0))
             is_live_mode = (cfg.get("mode") or "PAPER").upper() == "LIVE"
-
             ltp_map = fetch_upstox_ltp_map([k for k in (idx_key, ce_k, pe_k) if k], tok) if tok else {}
             live_spot = ltp_map.get(idx_key)
             live_ce_p = ltp_map.get(ce_k)
             live_pe_p = ltp_map.get(pe_k)
-
             if live_spot is not None:
                 st["index_ltp"] = round(float(live_spot), 2)
                 _record_live_1m_tick(today_s, live_spot)
-
             res_bars = st.get("chart_candles") or []
             latest_bar_id = f"{res_bars[-1]['date']} {res_bars[-1]['time']}" if res_bars else ""
             latest_bar_close = float(res_bars[-1]["close"]) if res_bars else live_spot
             qty = max(1, int(cfg["lots"])) * get_lot_size(idx_now)
             init_sl_pts = abs(float(cfg.get("init_sl_pts") or 0.0))
             trail_step_pts = abs(float(cfg.get("trail_step_pts") or 0.0))
-
             if st["pending_side"]:
                 side = st["pending_side"]
                 p_bar = st.get("pending_bar_id") or latest_bar_id or "tick"
@@ -1016,19 +1053,15 @@ def step_engine_if_due():
                     st["current_option_ltp"] = new_entry_px
                     st["trail_sl_price"] = compute_trail_sl(new_entry_px, new_entry_px, 0.0, init_sl_pts, trail_step_pts)
                     record_today_event("ENTRY", new_contract, new_entry_px, None, None, f"{cfg.get('mode')} #{st['flips_today']} ({buy_ref})")
-
             cur_opt_ltp = live_ce_p if st["position"] == "CE" else (live_pe_p if st["position"] == "PE" else None)
             if cur_opt_ltp is not None and float(cur_opt_ltp) > 0:
                 st["current_option_ltp"] = round(float(cur_opt_ltp), 2)
-
             if st["position"] in ("CE", "PE") and cur_opt_ltp is not None:
                 st["unrealized_pnl"] = round((float(cur_opt_ltp) - float(st["entry_price"])) * qty, 2)
             elif st["position"] is None:
                 st["unrealized_pnl"] = 0.0
-
             st["total_pnl"] = round(float(st["realized_pnl"]) + float(st["unrealized_pnl"]), 2)
             trail_floor = _update_trailing_profit(st["total_pnl"])
-
             tgt = abs(float(cfg.get("target_profit") or 0.0))
             ml = -abs(float(cfg.get("max_loss") or 0.0))
             hit_tgt = tgt > 0 and st["total_pnl"] >= tgt
@@ -1055,7 +1088,6 @@ def step_engine_if_due():
                 st["stop_reason"] = "DAY_CAP_HIT"
                 persist_daily_session()
                 return
-
             ref = float(cfg.get("ref_line") or 0.0)
             buf_pts = abs(float(cfg.get("flip_buffer_pts") or 0.0))
             eval_price = latest_bar_close if latest_bar_close is not None else live_spot
@@ -1087,6 +1119,322 @@ def start_background_worker():
     if not _bg_started:
         _bg_started = True
         threading.Thread(target=_background_loop, daemon=True).start()
+
+
+def calc_upstox_fno_trade_charges(entry_price, exit_price, qty, exchange="NSE"):
+    buy_val = max(0.0, float(entry_price or 0.0)) * max(1, int(qty or 1))
+    sell_val = max(0.0, float(exit_price or 0.0)) * max(1, int(qty or 1))
+    turnover = buy_val + sell_val
+    if turnover <= 0:
+        return 0.0
+    brokerage = 40.0
+    stt = sell_val * 0.001
+    txn = turnover * (0.000325 if str(exchange).upper() == "BSE" else 0.0003503)
+    sebi = turnover * 0.000001
+    stamp = buy_val * 0.00003
+    gst = 0.18 * (brokerage + txn + sebi)
+    return round(brokerage + stt + txn + sebi + stamp + gst, 2)
+
+
+def calc_report_metrics(daily_rows, all_trades, overall_pnl):
+    day_pnls = [float(d.get("pnl") or 0.0) for d in daily_rows]
+    trade_pnls = [float(t.get("pnl") or 0.0) for t in all_trades]
+    max_profit = round(max((day_pnls or [0.0]) + (trade_pnls or [0.0])), 2) if (day_pnls or trade_pnls) else 0.0
+    max_loss = round(min((day_pnls or [0.0]) + (trade_pnls or [0.0])), 2) if (day_pnls or trade_pnls) else 0.0
+    total_trades = len(trade_pnls)
+    expectancy = round(overall_pnl / total_trades, 2) if total_trades > 0 else 0.0
+    sharpe = 0.0
+    series = day_pnls if len(day_pnls) >= 2 else trade_pnls
+    if len(series) >= 2:
+        mean_r = sum(series) / len(series)
+        var_r = sum((x - mean_r) ** 2 for x in series) / (len(series) - 1)
+        std_r = math.sqrt(var_r)
+        if std_r > 1e-9:
+            sharpe = round((mean_r / std_r) * (math.sqrt(252) if len(day_pnls) >= 2 else 1.0), 2)
+    return {"sharpe_ratio": sharpe, "expectancy": expectancy, "max_profit": max_profit, "max_loss": max_loss, "total_trades": total_trades}
+
+
+def _compute_day_prev_closes(all_sorted_days, by_day_1m, daily_candles, fallback_pc):
+    day_close_map = {}
+    for c in (daily_candles or []):
+        d_s = str(c.get("date") or "").strip()
+        cl_v = _num(c.get("close"))
+        if d_s and cl_v is not None and cl_v > 0:
+            day_close_map[d_s] = round(float(cl_v), 2)
+    for ds, bars in (by_day_1m or {}).items():
+        if ds not in day_close_map and bars:
+            last_cl = _num(bars[-1].get("close"))
+            if last_cl is not None and last_cl > 0:
+                day_close_map[ds] = round(float(last_cl), 2)
+    ordered_dates = sorted(set(list(day_close_map.keys()) + list(all_sorted_days)))
+    prev_close_for_day = {}
+    last_known = round(float(fallback_pc), 2)
+    for d_s in ordered_dates:
+        prev_close_for_day[d_s] = last_known
+        if d_s in day_close_map:
+            last_known = day_close_map[d_s]
+    return {ds: prev_close_for_day.get(ds, round(float(fallback_pc), 2)) for ds in all_sorted_days}
+
+
+def _build_option_bar_lookup(opt_bars, tf_min):
+    res = _resample_from_0915(opt_bars, tf_min)
+    by_time, ordered = {}, []
+    for b in res:
+        tm_m = hhmm_to_min(b.get("time"), 555)
+        item = (tm_m, b["time"], float(b["open"]), float(b["high"]), float(b["low"]), float(b["close"]))
+        by_time[b["time"]] = item
+        ordered.append(item)
+    return by_time, ordered
+
+
+def _get_leg_bar(tm_s, by_time, ordered):
+    if tm_s in by_time:
+        return by_time[tm_s]
+    if not ordered:
+        return None
+    target_m = hhmm_to_min(tm_s, 555)
+    best = None
+    for item in ordered:
+        if item[0] <= target_m:
+            best = item
+    return best if best is not None else ordered[0]
+
+
+def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, params):
+    idx_code = params["idx"]
+    tf_min = params["tf_min"]
+    qty = params["qty"]
+    exch_code = params["exch_code"]
+    tgt = params["tgt"]
+    ml = params["ml"]
+    init_sl_pts = params["init_sl_pts"]
+    trail_step_pts = params["trail_step_pts"]
+    trail_active_after = params["trail_active_after"]
+    trail_profit_step = params["trail_profit_step"]
+    buf_pts = params.get("flip_buffer_pts", 0.0)
+    max_flips = max(1, int(params.get("max_flips_per_day") or 4))
+    use_1st = params["use_1st"]
+    manual_ref = params["manual_ref"]
+    deduct_charges = params["deduct_charges"]
+    cs = _resample_from_0915(day_1m_bars, tf_min)
+    if not cs:
+        return None
+    ce_by_tm, ce_ord = _build_option_bar_lookup(ce_bars, tf_min)
+    pe_by_tm, pe_ord = _build_option_bar_lookup(pe_bars, tf_min)
+    real_opt = bool(ce_ord and pe_ord)
+    ref_d = round(float(cs[0]["close"]), 2) if use_1st else round(float(manual_ref or cs[0]["close"]), 2)
+    start_i = 1 if use_1st else 0
+    pos, side_i, pending = None, 0, None
+    flips_cnt = 0
+    ent = peak_px = trail_sl = 0.0
+    e_tm = ""
+    realized_day = peak_day_pnl = 0.0
+    day_trail_floor = None
+    t_list, sigs = [], []
+    reason = "Intraday Exit Time" if real_opt else "Expired Contract Not in Active CSV"
+    locked = False
+
+    def _leg_book(s_v):
+        return (ce_by_tm, ce_ord) if s_v == "CE" else (pe_by_tm, pe_ord)
+
+    def _close_leg(s_v, etm, epx, xtm, xpx, tsl, rsn, override_pnl=None):
+        nonlocal realized_day
+        gp = round((float(xpx) - float(epx)) * qty, 2)
+        cp = calc_upstox_fno_trade_charges(epx, xpx, qty, exch_code)
+        np_v = round(override_pnl if override_pnl is not None else ((gp - cp) if deduct_charges else gp), 2)
+        realized_day = round(realized_day + np_v, 2)
+        c_disp = format_contract_name(idx_code, exp_s, strike_v, s_v)
+        t_list.append({"contract": c_disp, "strike": c_disp, "expiry": exp_s, "side": s_v, "entry_time": etm, "entry_price": round(float(epx), 2), "exit_time": xtm, "exit_price": round(float(xpx), 2), "trail_sl": round(float(tsl), 2), "pnl": np_v, "reason": rsn})
+
+    for i in range(start_i, len(cs)):
+        if locked or not real_opt:
+            break
+        c = cs[i]
+        tm_s, sp_c = c["time"], float(c["close"])
+        if pending is not None:
+            nxt, pending = pending, None
+            nxt_by_tm, nxt_ord = _leg_book(nxt)
+            nxt_bar = _get_leg_bar(tm_s, nxt_by_tm, nxt_ord)
+            if nxt_bar:
+                fill_px = round(float(nxt_bar[2]), 2)
+                if pos and pos != nxt:
+                    prev_by_tm, prev_ord = _leg_book(pos)
+                    prev_bar = _get_leg_bar(tm_s, prev_by_tm, prev_ord)
+                    _close_leg(pos, e_tm, ent, tm_s, round(float(prev_bar[2]), 2) if prev_bar else ent, trail_sl, f"Flip {pos} -> {nxt}")
+                    pos = None
+                flips_cnt += 1
+                pos, side_i = nxt, (1 if nxt == "CE" else -1)
+                ent = peak_px = fill_px
+                trail_sl = compute_trail_sl(ent, peak_px, 0.0, init_sl_pts, trail_step_pts)
+                e_tm = tm_s
+                sigs.append({"time": tm_s, "side": nxt, "price": round(float(c.get("open", sp_c)), 2)})
+        if pos:
+            cur_by_tm, cur_ord = _leg_book(pos)
+            cur_bar = _get_leg_bar(tm_s, cur_by_tm, cur_ord)
+            if cur_bar:
+                _, _, _, bar_hi, bar_lo, _ = cur_bar
+                peak_px = max(peak_px, bar_hi)
+                hi_pnl = round(realized_day + (bar_hi - ent) * qty, 2)
+                peak_day_pnl = max(peak_day_pnl, hi_pnl)
+                if trail_active_after > 0 and trail_profit_step > 0 and peak_day_pnl >= trail_active_after:
+                    steps_v = int((peak_day_pnl - trail_active_after) // trail_profit_step)
+                    fl = round(trail_active_after + (steps_v * trail_profit_step), 2)
+                    day_trail_floor = max(fl, day_trail_floor) if day_trail_floor is not None else fl
+                if tgt > 0 and hi_pnl >= tgt:
+                    exit_px = round(min(bar_hi, ent + (max(0.0, tgt - realized_day) / qty)), 2)
+                    _close_leg(pos, e_tm, ent, tm_s, exit_px, trail_sl, "Target Hit", override_pnl=round(tgt - realized_day, 2))
+                    pos, reason, locked = None, "Target Hit", True
+                    break
+                if day_trail_floor is not None and (realized_day + (bar_lo - ent) * qty) <= day_trail_floor:
+                    exit_px = round(max(bar_lo, ent + ((day_trail_floor - realized_day) / qty)), 2)
+                    _close_leg(pos, e_tm, ent, tm_s, exit_px, trail_sl, "Trailing Profit Hit", override_pnl=round(day_trail_floor - realized_day, 2))
+                    pos, reason, locked = None, "Trailing Profit Hit", True
+                    break
+                if ml < 0 and (realized_day + (bar_lo - ent) * qty) <= ml:
+                    exit_px = round(max(0.05, ent + ((ml - realized_day) / qty)), 2)
+                    _close_leg(pos, e_tm, ent, tm_s, exit_px, trail_sl, "Max Loss Hit", override_pnl=round(ml - realized_day, 2))
+                    pos, reason, locked = None, "Max Loss Hit", True
+                    break
+                if init_sl_pts > 0 or trail_step_pts > 0:
+                    trail_sl = compute_trail_sl(ent, peak_px, trail_sl, init_sl_pts, trail_step_pts)
+                    if trail_sl > 0 and bar_lo <= trail_sl:
+                        _close_leg(pos, e_tm, ent, tm_s, trail_sl, trail_sl, "Trail SL")
+                        pos, trail_sl, peak_px = None, 0.0, 0.0
+        if flips_cnt < max_flips:
+            if sp_c > (ref_d + buf_pts) and side_i != 1:
+                pending = "CE"
+            elif sp_c < (ref_d - buf_pts) and side_i != -1:
+                pending = "PE"
+    if not locked and pos and real_opt and cs:
+        last_c = cs[-1]
+        cur_by_tm, cur_ord = _leg_book(pos)
+        last_bar = _get_leg_bar(last_c["time"], cur_by_tm, cur_ord)
+        if last_bar:
+            _close_leg(pos, e_tm, ent, last_c["time"], round(float(last_bar[5]), 2), trail_sl, "Intraday Exit Time")
+    if not sigs:
+        sigs = _compute_signals(cs, ref_d, buf_pts)
+    return {"date": ds, "strike_used": strike_v, "expiry_used": exp_s, "expiry_label": format_expiry_label(exp_s), "ref_used": ref_d, "pnl": round(realized_day, 2) if real_opt else 0.0, "trades": len(t_list), "trade_details": t_list, "candles": cs, "signals": sigs, "exit_reason": reason}
+
+
+@app.route("/api/backtest", methods=["POST"])
+def api_bt():
+    try:
+        b = request.get_json(force=True) or {}
+        tf_min = max(1, min(int(b.get("timeframe_min") or cfg.get("timeframe_min") or 5), 240))
+        deduct_charges = bool(b.get("deduct_charges", False))
+        idx = norm_idx(b.get("index") or cfg["index"])
+        exch_code = "BSE" if idx == "SENSEX" else "NSE"
+        lots = max(1, int(b.get("lots") or cfg["lots"] or 1))
+        qty = lots * get_lot_size(idx)
+        days = max(1, min(int(b.get("days") or 20), 730))
+        tgt = round(abs(float(b.get("target_profit") if b.get("target_profit") is not None else cfg.get("target_profit") or 0.0)), 2)
+        ml = round(-abs(float(b.get("max_loss") if b.get("max_loss") is not None else cfg.get("max_loss") or 0.0)), 2)
+        init_sl_pts = round(abs(float(b.get("init_sl_pts") if b.get("init_sl_pts") is not None else cfg.get("init_sl_pts") or 0.0)), 2)
+        trail_step_pts = round(abs(float(b.get("trail_step_pts") if b.get("trail_step_pts") is not None else cfg.get("trail_step_pts") or 0.0)), 2)
+        trail_active_after = round(abs(float(b.get("trail_active_after") if b.get("trail_active_after") is not None else cfg.get("trail_active_after") or 0.0)), 2)
+        trail_profit_step = round(abs(float(b.get("trail_profit_step") if b.get("trail_profit_step") is not None else cfg.get("trail_profit_step") or 0.0)), 2)
+        flip_buf = round(abs(float(b.get("flip_buffer_pts") if b.get("flip_buffer_pts") is not None else cfg.get("flip_buffer_pts") or 0.0)), 2)
+        max_flips = max(1, int(b.get("max_flips_per_day") if b.get("max_flips_per_day") is not None else cfg.get("max_flips_per_day") or 4))
+        use_1st = bool(b.get("use_day_first_candle_ref", True))
+        fallback_pc = float(b.get("prev_close") or cfg.get("prev_close") or 25698.05)
+        tok = (cfg.get("upstox_access_token") or "").strip()
+        idx_key = UPSTOX_IDX_KEYS.get(idx, "")
+        if not tok or not idx_key:
+            return jsonify({"ok": False, "error": "Verify Upstox token first.", "data_source": "NO_TOKEN", "overall_pnl": 0.0, "monthly": [], "daily": []})
+        by_day_1m = {}
+        for c in fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=days, token=tok):
+            by_day_1m.setdefault(c["date"], []).append(c)
+        today_live = fetch_today_intraday_1m(idx_key, tok)
+        if today_live:
+            by_day_1m[today_live[0]["date"]] = today_live
+        if not by_day_1m:
+            return jsonify({"ok": False, "error": "No historical candles returned.", "data_source": "EMPTY", "overall_pnl": 0.0, "monthly": [], "daily": []})
+        daily_candles = fetch_upstox_historical(idx_key, unit="days", days=days + 15, token=tok)
+        all_sorted_days = sorted(by_day_1m.keys())
+        day_prev_closes = _compute_day_prev_closes(all_sorted_days, by_day_1m, daily_candles, fallback_pc)
+        sel_days = all_sorted_days[-days:]
+        try:
+            _load_instruments(idx)
+        except Exception:
+            pass
+        day_meta, opt_keys = {}, set()
+        for ds in sel_days:
+            pc_for_day = day_prev_closes.get(ds, fallback_pc)
+            strike_v = get_rounded_strike(pc_for_day, idx)
+            day_dt = datetime.strptime(ds, "%Y-%m-%d").date()
+            try:
+                ki = resolve_option_keys(idx, strike_v, ref_date=day_dt, apply_to_cfg=False, strict_date=True)
+                if ki.get("ok"):
+                    ce_k, pe_k = ki.get("ce_instrument_key") or "", ki.get("pe_instrument_key") or ""
+                    day_meta[ds] = (strike_v, ki.get("expiry") or "", pc_for_day, ce_k, pe_k)
+                    if ce_k:
+                        opt_keys.add(ce_k)
+                    if pe_k:
+                        opt_keys.add(pe_k)
+                else:
+                    day_meta[ds] = (strike_v, ki.get("expiry") or "", pc_for_day, "", "")
+            except Exception:
+                day_meta[ds] = (strike_v, "", pc_for_day, "", "")
+        opt_map = {}
+        if opt_keys:
+            with ThreadPoolExecutor(max_workers=min(6, len(opt_keys))) as pool:
+                futs = {pool.submit(fetch_upstox_historical, k, "minutes", "1", min(days, 60), tok): k for k in opt_keys}
+                for fut in as_completed(futs):
+                    opt_map[futs[fut]] = fut.result()
+        bt_params = {
+            "idx": idx, "tf_min": tf_min, "qty": qty, "exch_code": exch_code, "tgt": tgt, "ml": ml,
+            "init_sl_pts": init_sl_pts, "trail_step_pts": trail_step_pts,
+            "trail_active_after": trail_active_after, "trail_profit_step": trail_profit_step,
+            "flip_buffer_pts": flip_buf, "max_flips_per_day": max_flips,
+            "use_1st": use_1st, "manual_ref": b.get("ref_line") or cfg.get("ref_line"),
+            "deduct_charges": deduct_charges,
+        }
+        daily, monthly_d, all_trades_flat = [], {}, []
+        gross_all, w_days, l_days = 0.0, 0, 0
+        for ds in sel_days:
+            strike_v, exp_s, pc_for_day, ce_k, pe_k = day_meta[ds]
+            res_day = _backtest_single_day(ds, by_day_1m[ds], strike_v, exp_s, [x for x in opt_map.get(ce_k, []) if x["date"] == ds], [x for x in opt_map.get(pe_k, []) if x["date"] == ds], bt_params)
+            if not res_day:
+                continue
+            dpnl = res_day["pnl"]
+            gross_all = round(gross_all + dpnl, 2)
+            if dpnl > 0:
+                w_days += 1
+            elif dpnl < 0:
+                l_days += 1
+            res_day["prev_close_used"] = pc_for_day
+            res_day["cum_pnl"] = gross_all
+            daily.append(res_day)
+            all_trades_flat.extend(res_day["trade_details"])
+            mk = ds[:7]
+            m = monthly_d.setdefault(mk, {"month": mk, "pnl": 0.0, "win_days": 0, "loss_days": 0, "trades": 0})
+            m["pnl"] = round(m["pnl"] + dpnl, 2)
+            m["trades"] += res_day["trades"]
+            if dpnl > 0:
+                m["win_days"] += 1
+            elif dpnl < 0:
+                m["loss_days"] += 1
+        m_list, m_cum = [], 0.0
+        for mk in sorted(monthly_d.keys()):
+            m_cum = round(m_cum + monthly_d[mk]["pnl"], 2)
+            monthly_d[mk]["cum_pnl"] = m_cum
+            m_list.append(monthly_d[mk])
+        metrics = calc_report_metrics(daily, all_trades_flat, gross_all)
+        try:
+            with _db_conn() as conn:
+                conn.execute("INSERT INTO backtest_runs (created_at, index_name, days, timeframe_min, overall_pnl, total_trades, win_days, loss_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (ist_now().strftime("%Y-%m-%d %H:%M:%S"), idx, days, tf_min, gross_all, metrics["total_trades"], w_days, l_days))
+        except Exception:
+            pass
+        return jsonify({"ok": True, "data_source": f"UPSTOX_{tf_min}M_STRICT_EXPIRY", "overall_pnl": gross_all, "sharpe_ratio": metrics["sharpe_ratio"], "expectancy": metrics["expectancy"], "max_profit": metrics["max_profit"], "max_loss_metric": metrics["max_loss"], "total_trades": metrics["total_trades"], "win_days": w_days, "loss_days": l_days, "monthly": m_list, "daily": daily})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e), "overall_pnl": 0.0, "monthly": [], "daily": []}), 200
+
+
+@app.route("/api/backtest-history")
+def api_bt_history():
+    with _db_conn() as conn:
+        rows = conn.execute("SELECT id, created_at, index_name, days, timeframe_min, overall_pnl, total_trades, win_days, loss_days FROM backtest_runs ORDER BY id DESC LIMIT 50").fetchall()
+    return jsonify({"ok": True, "runs": [dict(r) for r in rows]})
 
 
 init_db()
@@ -1188,7 +1536,6 @@ def api_upstox_exchange_code():
 @app.route("/api/verify-token", methods=["POST"])
 def api_verify_token():
     b = request.get_json(force=True) or {}
-    # Only accept new credentials if currently UNLOCKED; never erase existing saved values
     _update_credentials_if_unlocked(b)
     tok = (cfg.get("upstox_access_token") or "").strip()
     _hist_cache.clear()
