@@ -74,7 +74,7 @@
       <div class="hero-grid">
         <div class="metrics-row">
           <div class="m-card"><div class="m-lbl">Margin / Capital</div><div id="kpiMargin" class="m-val">₹0.00</div><div id="kpiMarginSub" class="m-foot">Token: UNVERIFIED</div></div>
-          <div class="m-card"><div class="m-lbl">Index Spot</div><div id="kpiSpot" class="m-val">0.00</div><div id="kpiRef" class="m-foot">Ref: 0.00 | Strike: 0</div></div>
+          <div class="m-card"><div class="m-lbl">Index Spot</div><div id="kpiSpot" class="m-val">0.00</div><div id="kpiRef" class="m-foot">Ref: 0.00 | Prev: 0.00 | Strike: 0</div></div>
           <div class="m-card"><div class="m-lbl">Active Leg</div><div id="kpiPos" class="m-val">NONE</div><div id="kpiPosSub" class="m-foot">Entry: 0.00 | LTP: 0.00</div></div>
           <div class="m-card"><div class="m-lbl">Today PnL</div><div id="kpiPnl" class="m-val">₹0.00</div><div id="kpiPnlSub" class="m-foot">R: ₹0.00 | U: ₹0.00</div></div>
         </div>
@@ -85,7 +85,7 @@
     </div>
 
     <div class="panel">
-      <div class="sec-head"><span>09:15 Session Chart & Arrow Signals</span><span class="badge warn">Yellow = 09:15 Ref | ▲ CE | ▼ PE</span></div>
+      <div class="sec-head"><span>09:15 Session Chart & Arrow Signals</span><span class="badge warn">Yellow = 1st Candle Close Ref | ▲ CE | ▼ PE</span></div>
       <canvas id="refChart"></canvas>
     </div>
 
@@ -157,7 +157,7 @@
           <div class="ctrl"><label>Custom TF (Min)</label><input id="cfgTfCustom" type="number" min="1" max="240" value="0" /></div>
           <div class="ctrl"><label>Lots</label><input id="cfgLots" type="number" min="1" value="1" /></div>
           <div class="ctrl"><label>Prev Close</label><input id="cfgPrevClose" type="number" step="0.05" value="0" /></div>
-          <div class="ctrl"><label>09:15 Ref Line</label><input id="cfgRefLine" type="number" step="0.05" value="0" /></div>
+          <div class="ctrl"><label>Ref Line (1st Close)</label><input id="cfgRefLine" type="number" step="0.05" value="0" /></div>
           <div class="ctrl"><label>Target Profit (₹)</label><input id="cfgTarget" type="number" step="1" value="0" /></div>
           <div class="ctrl"><label>Max Loss (₹)</label><input id="cfgMaxLoss" type="number" step="1" value="0" /></div>
           <div class="ctrl"><label>Trail Active After (₹)</label><input id="cfgTrailAfter" type="number" step="10" value="0" /></div>
@@ -310,14 +310,15 @@
       const ctx = cv.getContext("2d"); ctx.save(); ctx.scale(dpr, dpr);
       ctx.fillStyle = "#060911"; ctx.fillRect(0, 0, w, h);
       const cs = chartCandles.length ? chartCandles : [{ time: "09:15", open: curRef, high: curRef, low: curRef, close: curRef }];
+      const refLineVal = Number((cs[0] && cs[0].close !== undefined) ? cs[0].close : curRef) || curRef;
       const padL = 12, padR = 76, padT = 26, padB = 24, pw = Math.max(50, w - padL - padR), ph = Math.max(50, h - padT - padB);
-      let minP = curRef, maxP = curRef;
+      let minP = refLineVal, maxP = refLineVal;
       cs.forEach(c => { minP = Math.min(minP, Number(c.low ?? c.close)); maxP = Math.max(maxP, Number(c.high ?? c.close)); });
       const padP = Math.max(8, (maxP - minP) * 0.14), yMin = minP - padP, yMax = maxP + padP;
-      const toY = p => padT + ((yMax - Number(p)) / (yMax - yMin || 1)) * ph, yRef = toY(curRef);
+      const toY = p => padT + ((yMax - Number(p)) / (yMax - yMin || 1)) * ph, yRef = toY(refLineVal);
       ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(padL, yRef); ctx.lineTo(w - padR, yRef); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = "#facc15"; ctx.fillRect(w - padR + 2, yRef - 9, padR - 4, 18); ctx.fillStyle = "#060911"; ctx.font = "bold 10px monospace"; ctx.fillText(Number(curRef).toFixed(2), w - padR + 4, yRef + 3);
-      ctx.fillStyle = "#f1f5f9"; ctx.font = "bold 11px sans-serif"; ctx.fillText(`${chartTitle} | Ref: ${Number(curRef).toFixed(2)}`, padL, 15);
+      ctx.fillStyle = "#facc15"; ctx.fillRect(w - padR + 2, yRef - 9, padR - 4, 18); ctx.fillStyle = "#060911"; ctx.font = "bold 10px monospace"; ctx.fillText(Number(refLineVal).toFixed(2), w - padR + 4, yRef + 3);
+      ctx.fillStyle = "#f1f5f9"; ctx.font = "bold 11px sans-serif"; ctx.fillText(`${chartTitle} | 1st Close Ref: ${Number(refLineVal).toFixed(2)}`, padL, 15);
       const stepX = pw / Math.max(1, cs.length), cw = Math.max(2.5, Math.min(12, stepX * 0.6)), xMap = {};
       cs.forEach((c, i) => {
         const cx = padL + i * stepX + stepX * 0.5; xMap[c.time] = cx;
@@ -367,9 +368,23 @@
         kpiMarginSub.textContent = "Token: " + (s.token_status || "UNVERIFIED") + (s.token_user ? ` (${s.token_user})` : "");
         tokenBadge.textContent = s.token_status || "UNVERIFIED";
         tokenBadge.className = "badge " + (s.token_status === "VALID" ? "ok" : "warn");
-        curRef = Number(c.ref_line || 0);
+
+        if (Array.isArray(s.chart_candles) && s.chart_candles.length) {
+          chartCandles = s.chart_candles; chartSignals = s.chart_signals || [];
+          chartTitle = `${c.index || "NIFTY"} (${c.timeframe_min || 1}m) - ${s.chart_date || "Today"}`;
+        }
+        const firstClose = Number(s.first_candle_close || (chartCandles[0] && chartCandles[0].close) || 0);
+        const cfgRef = Number(c.ref_line || 0);
+        curRef = firstClose > 0 ? firstClose : cfgRef;
+        if (cfgRefLine && !cfgDirty && curRef > 0) cfgRefLine.value = curRef.toFixed(2);
+
+        const prevCloseVal = Number(c.prev_close || s.prev_day_close || 0);
+        if (cfgPrevClose && !cfgDirty && prevCloseVal > 0 && Number(cfgPrevClose.value || 0) <= 0) {
+          cfgPrevClose.value = prevCloseVal.toFixed(2);
+        }
+
         kpiSpot.textContent = Number(s.index_ltp || 0).toFixed(2);
-        kpiRef.textContent = `Ref: ${curRef.toFixed(2)} | Strike: ${s.fixed_strike || 0}`;
+        kpiRef.textContent = `Ref: ${curRef.toFixed(2)} | Prev: ${prevCloseVal.toFixed(2)} | Strike: ${s.fixed_strike || 0}`;
         kpiPos.textContent = s.active_contract || s.position || "NONE";
         kpiPosSub.textContent = `Entry: ${Number(s.entry_price || 0).toFixed(2)} | LTP: ${Number(s.current_option_ltp || 0).toFixed(2)}`;
         const tot = Number(s.total_pnl || 0);
@@ -383,10 +398,6 @@
           <td>${ev.entry_price ?? "--"}</td><td>${ev.exit_price ?? "--"}</td>
           <td class="${Number(ev.pnl || 0) >= 0 ? 'pos' : 'neg'}">${ev.pnl !== null && ev.pnl !== undefined ? fmtRs(ev.pnl) : "--"}</td>
           <td>${esc(ev.note)}</td></tr>`).join("") : `<tr><td colspan="7" style="color:var(--muted);">No session trades yet</td></tr>`;
-        if (Array.isArray(s.chart_candles) && s.chart_candles.length) {
-          chartCandles = s.chart_candles; chartSignals = s.chart_signals || [];
-          chartTitle = `${c.index || "NIFTY"} (${c.timeframe_min || 1}m) - ${s.chart_date || "Today"}`;
-        }
         logBox.innerHTML = (s.logs || []).map(x => `<div>${esc(x)}</div>`).join("");
         drawChart();
       } catch (_) {}
