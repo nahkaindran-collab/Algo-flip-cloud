@@ -47,7 +47,6 @@
     button.btn-primary { background:linear-gradient(135deg, #0284c7, #4f46e5); border:none; color:#fff; }
     button.btn-go { background:#059669; border-color:#10b981; color:#fff; }
     button.btn-stop { background:#e11d48; border-color:#fb7185; color:#fff; }
-
     .hero-grid { display:grid; grid-template-columns:1.4fr 1fr; gap:14px; }
     @media (max-width:980px) { .hero-grid { grid-template-columns:1fr; } }
     .metrics-row { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; }
@@ -57,7 +56,6 @@
     .m-foot { font-size:11px; color:var(--muted); margin-top:4px; }
     .pos { color:#34d399; }
     .neg { color:#fb7185; }
-
     .two-col { display:grid; grid-template-columns:1.1fr 1fr; gap:14px; }
     @media (max-width:980px) { .two-col { grid-template-columns:1fr; } }
     .sec-head {
@@ -95,51 +93,37 @@
         <div class="logo-mark">F</div>
         <div>
           <h1>FlipCore Options Terminal</h1>
-          <div class="sub-tag">05:00 AM Arm Once • Auto-Trade @ 09:15 • PAPER & LIVE Broker Orders</div>
+          <div class="sub-tag">Zero Defaults • Custom TF • Arm Once After 05:00 • Auto-Trade @ 09:15</div>
         </div>
         <span id="modePill" class="badge">PAPER</span>
         <span id="runPill" class="badge warn">STOPPED</span>
         <span id="mktPill" class="badge">MARKET: --</span>
       </div>
       <div class="actions">
-        <button class="btn-go" onclick="sendCtrl('start')">START BOT</button>
+        <button class="btn-go" onclick="sendCtrl('start')">START BOT (ARM ONCE)</button>
         <button class="btn-stop" onclick="sendCtrl('stop')">STOP & EXIT DAY</button>
         <button onclick="sendCtrl('reset')">RESET</button>
-        <button onclick="syncMarket()">SYNC REF & KEYS</button>
       </div>
     </div>
 
-    <div class="hero-grid">
-      <div class="panel">
-        <div class="sec-head">
-          <span>Live Session & Risk Telemetry</span>
-          <span id="expiryPill" class="badge ok">EXPIRY: --</span>
-        </div>
+    <div class="panel">
+      <div class="hero-grid">
         <div class="metrics-row">
           <div class="m-card"><div class="m-lbl">Margin / Capital</div><div id="kpiMargin" class="m-val">₹0.00</div><div id="kpiMarginSub" class="m-foot">Token: UNVERIFIED</div></div>
-          <div class="m-card"><div class="m-lbl">Index Spot</div><div id="kpiSpot" class="m-val">--</div><div id="kpiRef" class="m-foot">Ref: -- | Strike: --</div></div>
-          <div class="m-card"><div class="m-lbl">Active Leg</div><div id="kpiPos" class="m-val">NONE</div><div id="kpiPosSub" class="m-foot">Entry: -- | LTP: --</div></div>
+          <div class="m-card"><div class="m-lbl">Index Spot</div><div id="kpiSpot" class="m-val">0.00</div><div id="kpiRef" class="m-foot">Ref: 0.00 | Strike: 0</div></div>
+          <div class="m-card"><div class="m-lbl">Active Leg</div><div id="kpiPos" class="m-val">NONE</div><div id="kpiPosSub" class="m-foot">Entry: 0.00 | LTP: 0.00</div></div>
           <div class="m-card"><div class="m-lbl">Today PnL</div><div id="kpiPnl" class="m-val">₹0.00</div><div id="kpiPnlSub" class="m-foot">R: ₹0.00 | U: ₹0.00</div></div>
         </div>
-      </div>
-
-      <div class="panel">
-        <div class="sec-head">
-          <span>Backtest Scorecard</span>
-          <span id="btSourceBadge" class="badge">SOURCE: --</span>
+        <div class="actions" style="justify-content:flex-end;">
+          <span id="expiryPill" class="badge ok">EXPIRY: --</span>
         </div>
-        <div class="metrics-row">
-          <div class="m-card"><div class="m-lbl">Backtest PnL</div><div id="kpiBtPnl" class="m-val">₹0.00</div><div id="kpiBtSub" class="m-foot">W/L: 0/0 | Trades: 0</div></div>
-          <div class="m-card"><div class="m-lbl">Expectancy / Trade</div><div id="kpiExp" class="m-val">₹0.00</div><div id="kpiSharpe" class="m-foot">Sharpe: 0.00</div></div>
-        </div>
-        <div id="btMetrics" class="hint">Max Profit: ₹0.00 | Max Loss: ₹0.00 • Click any backtest date to inspect trades.</div>
       </div>
     </div>
 
     <div class="panel">
       <div class="sec-head">
         <span>09:15 Session Chart & Arrow Signals</span>
-        <span class="badge warn">Yellow = 09:15 Ref | ▲ CE Arrow | ▼ PE Arrow</span>
+        <span class="badge warn">Yellow = 09:15 Ref | ▲ CE | ▼ PE</span>
       </div>
       <canvas id="refChart"></canvas>
     </div>
@@ -159,8 +143,8 @@
 
     <div class="panel">
       <div class="sec-head">
-        <span>Database Paper Trade Report (1M / 2M / 6M / 1Y / 2Y / Custom Days)</span>
-        <span id="paperReportSummary" class="badge ok">Paper PnL: ₹0.00 | Trades: 0</span>
+        <span>Database Paper / Live Trade Report</span>
+        <span id="paperReportSummary" class="badge ok">PnL: ₹0.00 | Rows: 0</span>
       </div>
       <div class="actions">
         <div class="ctrl" style="width:170px;">
@@ -171,49 +155,61 @@
             <option value="180">6 Months (180d)</option>
             <option value="365" selected>1 Year (365d)</option>
             <option value="730">2 Years (730d)</option>
+            <option value="all">All Days</option>
             <option value="custom">Custom Days</option>
           </select>
         </div>
-        <div class="ctrl" style="width:120px;"><label>Days</label><input id="repDays" type="number" min="1" max="1095" value="365" /></div>
+        <div class="ctrl" style="width:120px;"><label>Days</label><input id="repDays" type="number" min="1" max="3650" value="365" /></div>
         <div class="ctrl" style="width:130px;">
           <label>Mode</label>
           <select id="repMode"><option value="PAPER" selected>PAPER</option><option value="LIVE">LIVE</option></select>
         </div>
-        <button class="btn-primary" onclick="loadPaperReport()">LOAD PAPER REPORT</button>
+        <button class="btn-primary" onclick="loadPaperReport()">LOAD REPORT</button>
       </div>
       <div class="table-box" style="max-height:220px;">
         <table>
           <thead><tr><th>Date</th><th>Time</th><th>Mode</th><th>Index</th><th>Expiry</th><th>Contract</th><th>Action</th><th>Entry</th><th>Exit</th><th>Spot</th><th>PnL</th></tr></thead>
-          <tbody id="paperReportBody"><tr><td colspan="11" style="color:var(--muted);">Click LOAD PAPER REPORT to view saved database trades</td></tr></tbody>
+          <tbody id="paperReportBody"><tr><td colspan="11" style="color:var(--muted);">Click LOAD REPORT</td></tr></tbody>
         </table>
       </div>
     </div>
 
     <div class="two-col">
       <div class="panel">
-        <div class="sec-head"><span>Strategy Settings & Profit Lock</span><span id="lotBadge" class="badge">Lot: 65</span></div>
+        <div class="sec-head"><span>Strategy Settings (Manual Lock)</span><span id="lotBadge" class="badge">Lot: 65</span></div>
         <div class="form-grid">
           <div class="ctrl"><label>Mode</label><select id="cfgMode"><option value="PAPER">PAPER</option><option value="LIVE">LIVE</option></select></div>
           <div class="ctrl"><label>Index</label><select id="cfgIndex" onchange="onIdxChange()"><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option></select></div>
-          <div class="ctrl"><label>Timeframe (Min)</label><select id="cfgTf"><option value="1">1</option><option value="5" selected>5</option><option value="15">15</option><option value="30">30</option><option value="60">60</option></select></div>
+          <div class="ctrl">
+            <label>Timeframe (Min)</label>
+            <select id="cfgTfSelect" onchange="onTfSelectChange()">
+              <option value="1">1</option>
+              <option value="5">5</option>
+              <option value="15">15</option>
+              <option value="30">30</option>
+              <option value="60">60</option>
+              <option value="custom">Custom</option>
+            </select>
+          </div>
+          <div class="ctrl"><label>Custom TF (Min)</label><input id="cfgTfCustom" type="number" min="1" max="240" value="0" /></div>
           <div class="ctrl"><label>Lots</label><input id="cfgLots" type="number" min="1" value="1" /></div>
-          <div class="ctrl"><label>Prev Close</label><input id="cfgPrevClose" type="number" step="0.05" value="25698.05" /></div>
-          <div class="ctrl"><label>09:15 Ref Line</label><input id="cfgRefLine" type="number" step="0.05" value="25598.25" /></div>
-          <div class="ctrl"><label>Target Profit (₹)</label><input id="cfgTarget" type="number" step="1" value="1000" /></div>
-          <div class="ctrl"><label>Max Loss (₹)</label><input id="cfgMaxLoss" type="number" step="1" value="600" /></div>
-          <div class="ctrl"><label>Trail Active After (₹)</label><input id="cfgTrailAfter" type="number" step="10" value="500" /></div>
-          <div class="ctrl"><label>Trail Profit Step (₹)</label><input id="cfgTrailStep" type="number" step="10" value="250" /></div>
-          <div class="ctrl"><label>Flip Buffer (Pts)</label><input id="cfgFlipBuf" type="number" step="1" min="0" value="12" /></div>
-          <div class="ctrl"><label>Max Flips / Day</label><input id="cfgMaxFlips" type="number" step="1" min="1" max="30" value="4" /></div>
+          <div class="ctrl"><label>Prev Close</label><input id="cfgPrevClose" type="number" step="0.05" value="0" /></div>
+          <div class="ctrl"><label>09:15 Ref Line</label><input id="cfgRefLine" type="number" step="0.05" value="0" /></div>
+          <div class="ctrl"><label>Target Profit (₹)</label><input id="cfgTarget" type="number" step="1" value="0" /></div>
+          <div class="ctrl"><label>Max Loss (₹)</label><input id="cfgMaxLoss" type="number" step="1" value="0" /></div>
+          <div class="ctrl"><label>Trail Active After (₹)</label><input id="cfgTrailAfter" type="number" step="10" value="0" /></div>
+          <div class="ctrl"><label>Trail Profit Step (₹)</label><input id="cfgTrailStep" type="number" step="10" value="0" /></div>
+          <div class="ctrl"><label>Flip Buffer (Pts)</label><input id="cfgFlipBuf" type="number" step="1" min="0" value="0" /></div>
+          <div class="ctrl"><label>Max Flips / Day</label><input id="cfgMaxFlips" type="number" step="1" min="0" max="50" value="0" /></div>
           <div class="ctrl"><label>Arm Time</label><input id="cfgArmTime" type="text" value="05:00" /></div>
           <div class="ctrl"><label>Open Time</label><input id="cfgOpenTime" type="text" value="09:15" /></div>
           <div class="ctrl"><label>Exit Time</label><input id="cfgCloseTime" type="text" value="15:25" /></div>
         </div>
         <div class="actions">
-          <button class="btn-primary" onclick="saveCfg()">SAVE SETTINGS</button>
+          <button class="btn-primary" onclick="saveCfg()">SAVE & LOCK SETTINGS</button>
           <button onclick="resolveKeys()">RESOLVE CE & PE KEYS</button>
         </div>
-        <div id="keyBasisNote" class="hint">Armed once after 05:00 AM -> Auto-trades from 09:15 AM even after refresh.</div>
+        <div id="keyBasisNote" class="hint">Defaults are 0. Set your values, SAVE & LOCK, then START BOT once after 05:00 AM.</div>
       </div>
 
       <div class="panel">
@@ -242,69 +238,33 @@
         <div class="log-box" id="logBox"></div>
       </div>
     </div>
-
-    <div class="panel">
-      <div class="sec-head"><span>Backtest Lab — Monthly, Daily & Per-Trade Drilldown</span></div>
-      <div class="actions">
-        <div class="ctrl" style="width:120px;"><label>Lookback Days</label><input id="btDays" type="number" min="1" max="730" value="20" /></div>
-        <label style="display:flex;gap:6px;align-items:center;font-size:12px;"><input id="btFirstCandleRef" type="checkbox" checked /> 09:15 1st Candle Close Ref</label>
-        <label style="display:flex;gap:6px;align-items:center;font-size:12px;"><input id="btDeductCharges" type="checkbox" /> Deduct Charges & Taxes</label>
-        <button class="btn-primary" onclick="runBt()">RUN BACKTEST</button>
-      </div>
-      <div class="two-col">
-        <div class="table-box"><table><thead><tr><th>Month</th><th>Trades</th><th>W/L</th><th>PnL</th><th>Cum PnL</th></tr></thead><tbody id="monthlyBody"></tbody></table></div>
-        <div class="table-box"><table><thead><tr><th>Date</th><th>Expiry</th><th>Strike</th><th>Ref</th><th>Trades</th><th>PnL</th></tr></thead><tbody id="dailyBody"></tbody></table></div>
-      </div>
-      <div class="panel" style="background:var(--surface-2);">
-        <div class="sec-head">
-          <span id="selectedDayTitle">Selected Day Trade Breakdown</span>
-          <span id="selectedDaySummary" class="badge">Trades: 0</span>
-        </div>
-        <div class="table-box" style="max-height:190px;">
-          <table>
-            <thead><tr><th>#</th><th>Contract</th><th>Entry Time</th><th>Entry Px</th><th>Exit Time</th><th>Exit Px</th><th>PnL</th><th>Reason</th></tr></thead>
-            <tbody id="dayTradesBody"><tr><td colspan="8" style="color:var(--muted);">Click a date above to inspect trade legs</td></tr></tbody>
-          </table>
-        </div>
-      </div>
-    </div>
   </div>
 
   <script>
-    let cfgDirty = false, manualChart = false, credLocked = true;
-    let curRef = 25598.25, chartTitle = "09:15 Session Chart", chartCandles = [], chartSignals = [], btDailyCache = [];
+    let cfgDirty = false, credLocked = true;
+    let curRef = 0, chartTitle = "09:15 Session Chart", chartCandles = [], chartSignals = [];
 
     const fmtRs = n => (Number(n || 0) < 0 ? "-" : "") + "₹" + Math.abs(Number(n || 0)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
     const setPnl = (el, v) => { el.classList.remove("pos", "neg"); if (Number(v) > 0) el.classList.add("pos"); else if (Number(v) < 0) el.classList.add("neg"); };
-    const onIdxChange = () => { const m = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 }; document.getElementById("lotBadge").textContent = "Lot: " + (m[document.getElementById("cfgIndex").value] || 65); };
-
-    function applyRepPreset() {
-      const v = repPreset.value;
-      if (v !== "custom") repDays.value = v;
-    }
+    const onIdxChange = () => { const m = { NIFTY: 65, BANKNIFTY: 30, SENSEX: 20 }; lotBadge.textContent = "Lot: " + (m[cfgIndex.value] || 65); };
+    const onTfSelectChange = () => { if (cfgTfSelect.value !== "custom") cfgTfCustom.value = cfgTfSelect.value; };
+    const getSelectedTf = () => cfgTfSelect.value === "custom" ? Math.max(1, Number(cfgTfCustom.value || 1)) : Math.max(1, Number(cfgTfSelect.value || 1));
+    function applyRepPreset() { if (repPreset.value !== "custom" && repPreset.value !== "all") repDays.value = repPreset.value; }
 
     async function loadPaperReport() {
-      const d = Number(repDays.value || 365);
-      const m = repMode.value || "PAPER";
-      const res = await (await fetch(`/api/paper-report?days=${encodeURIComponent(d)}&mode=${encodeURIComponent(m)}`)).json();
-      if (!res.ok) return alert(res.error || "Failed to load report");
-      paperReportSummary.textContent = `${res.mode} (${res.days}d) PnL: ${fmtRs(res.total_pnl || 0)} | W/L: ${res.win_trades || 0}/${res.loss_trades || 0} | Rows: ${(res.trades || []).length}`;
+      const allFlag = repPreset.value === "all" ? "&all=1" : "";
+      const res = await (await fetch(`/api/paper-report?days=${encodeURIComponent(repDays.value || 365)}&mode=${encodeURIComponent(repMode.value || "PAPER")}${allFlag}`)).json();
+      if (!res.ok) return;
+      paperReportSummary.textContent = `${res.mode} (${res.days}d) PnL: ${fmtRs(res.total_pnl || 0)} | Rows: ${(res.trades || []).length}`;
       const rows = res.trades || [];
       paperReportBody.innerHTML = rows.length ? rows.map(r => `
         <tr>
-          <td>${esc(r.session_date)}</td>
-          <td>${esc(String(r.logged_at || "").slice(11, 19))}</td>
-          <td>${esc(r.mode)}</td>
-          <td>${esc(r.index_name)}</td>
-          <td>${esc(fmtExpiry(r.expiry))}</td>
-          <td><b>${esc(r.contract)}</b></td>
-          <td>${esc(r.action)}</td>
-          <td>${r.entry_price !== null && r.entry_price !== undefined ? Number(r.entry_price).toFixed(2) : "--"}</td>
-          <td>${r.exit_price !== null && r.exit_price !== undefined ? Number(r.exit_price).toFixed(2) : "--"}</td>
-          <td>${r.spot_price ? Number(r.spot_price).toFixed(2) : "--"}</td>
+          <td>${esc(r.session_date)}</td><td>${esc(String(r.logged_at || "").slice(11, 19))}</td><td>${esc(r.mode)}</td>
+          <td>${esc(r.index_name)}</td><td>${esc(fmtExpiry(r.expiry))}</td><td><b>${esc(r.contract)}</b></td>
+          <td>${esc(r.action)}</td><td>${r.entry_price ?? "--"}</td><td>${r.exit_price ?? "--"}</td><td>${r.spot_price ?? "--"}</td>
           <td class="${Number(r.pnl || 0) >= 0 ? 'pos' : 'neg'}">${r.pnl !== null && r.pnl !== undefined ? fmtRs(r.pnl) : "--"}</td>
-        </tr>`).join("") : `<tr><td colspan="11" style="color:var(--muted);">No saved trades in DB for ${m} in last ${d} days</td></tr>`;
+        </tr>`).join("") : `<tr><td colspan="11" style="color:var(--muted);">No saved trades</td></tr>`;
     }
 
     function fmtExpiry(expStr) {
@@ -313,8 +273,7 @@
       if (isNaN(d.getTime())) return expStr;
       const day = d.getDate();
       const sfx = (day >= 11 && day <= 13) ? "th" : ({ 1: "st", 2: "nd", 3: "rd" }[day % 10] || "th");
-      const mon = d.toLocaleString("en-US", { month: "short" }).toUpperCase();
-      return `${day}${sfx} ${mon}`;
+      return `${day}${sfx} ${d.toLocaleString("en-US", { month: "short" }).toUpperCase()}`;
     }
 
     function applyCredLockUI(locked) {
@@ -331,26 +290,20 @@
     }
 
     function drawArrow(ctx, x, y, isUp) {
-      ctx.save();
-      ctx.fillStyle = isUp ? "#10b981" : "#f43f5e";
-      ctx.beginPath();
-      if (isUp) {
-        ctx.moveTo(x, y); ctx.lineTo(x - 6, y + 11); ctx.lineTo(x + 6, y + 11);
-      } else {
-        ctx.moveTo(x, y); ctx.lineTo(x - 6, y - 11); ctx.lineTo(x + 6, y - 11);
-      }
+      ctx.save(); ctx.fillStyle = isUp ? "#10b981" : "#f43f5e"; ctx.beginPath();
+      if (isUp) { ctx.moveTo(x, y); ctx.lineTo(x - 6, y + 11); ctx.lineTo(x + 6, y + 11); }
+      else { ctx.moveTo(x, y); ctx.lineTo(x - 6, y - 11); ctx.lineTo(x + 6, y - 11); }
       ctx.closePath(); ctx.fill(); ctx.restore();
     }
 
     function drawChart() {
-      const cv = document.getElementById("refChart"); if (!cv) return;
+      const cv = refChart; if (!cv) return;
       const dpr = window.devicePixelRatio || 1;
       const w = Math.max(280, cv.clientWidth || 600), h = cv.clientHeight || 300;
       cv.width = w * dpr; cv.height = h * dpr;
       const ctx = cv.getContext("2d"); ctx.save(); ctx.scale(dpr, dpr);
       ctx.fillStyle = "#060911"; ctx.fillRect(0, 0, w, h);
-
-      const cs = chartCandles.length ? chartCandles : [{ time: "09:15", open: curRef - 8, high: curRef + 6, low: curRef - 12, close: curRef }];
+      const cs = chartCandles.length ? chartCandles : [{ time: "09:15", open: curRef, high: curRef, low: curRef, close: curRef }];
       const padL = 12, padR = 76, padT = 26, padB = 24;
       const pw = Math.max(50, w - padL - padR), ph = Math.max(50, h - padT - padB);
       let minP = curRef, maxP = curRef;
@@ -358,16 +311,12 @@
       const padP = Math.max(8, (maxP - minP) * 0.14);
       const yMin = minP - padP, yMax = maxP + padP;
       const toY = p => padT + ((yMax - Number(p)) / (yMax - yMin || 1)) * ph;
-
       const yRef = toY(curRef);
       ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
       ctx.beginPath(); ctx.moveTo(padL, yRef); ctx.lineTo(w - padR, yRef); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = "#facc15"; ctx.fillRect(w - padR + 2, yRef - 9, padR - 4, 18);
       ctx.fillStyle = "#060911"; ctx.font = "bold 10px monospace"; ctx.fillText(Number(curRef).toFixed(2), w - padR + 4, yRef + 3);
-
-      ctx.fillStyle = "#f1f5f9"; ctx.font = "bold 11px sans-serif";
-      ctx.fillText(`${chartTitle} | Ref: ${Number(curRef).toFixed(2)}`, padL, 15);
-
+      ctx.fillStyle = "#f1f5f9"; ctx.font = "bold 11px sans-serif"; ctx.fillText(`${chartTitle} | Ref: ${Number(curRef).toFixed(2)}`, padL, 15);
       const stepX = pw / Math.max(1, cs.length), cw = Math.max(2.5, Math.min(12, stepX * 0.6)), xMap = {};
       cs.forEach((c, i) => {
         const cx = padL + i * stepX + stepX * 0.5; xMap[c.time] = cx;
@@ -375,24 +324,25 @@
         const col = cl >= o ? "#10b981" : "#f43f5e";
         ctx.strokeStyle = col; ctx.beginPath(); ctx.moveTo(cx, toY(hi)); ctx.lineTo(cx, toY(lo)); ctx.stroke();
         ctx.fillStyle = col; ctx.fillRect(cx - cw * 0.5, Math.min(toY(o), toY(cl)), cw, Math.max(2, Math.abs(toY(cl) - toY(o))));
-        if (i % Math.max(1, Math.floor(cs.length / 6)) === 0) { ctx.fillStyle = "#94a3b8"; ctx.font = "10px monospace"; ctx.fillText(c.time || "", cx - 12, h - 7); }
       });
-
       (chartSignals || []).forEach(s => {
         const sx = xMap[s.time]; if (sx === undefined) return;
-        const sy = toY(s.price), isCE = s.side === "CE";
-        drawArrow(ctx, sx, isCE ? Math.min(h - padB - 12, sy + 6) : Math.max(padT + 12, sy - 6), isCE);
+        drawArrow(ctx, sx, toY(s.price), s.side === "CE");
       });
       ctx.restore();
     }
 
     function fillForm(c, force = false) {
       if (!c || (cfgDirty && !force)) return;
-      cfgMode.value = c.mode || "PAPER"; cfgIndex.value = c.index || "NIFTY"; cfgTf.value = String(c.timeframe_min ?? 5);
-      cfgLots.value = c.lots || 1; cfgPrevClose.value = c.prev_close ?? 25698.05; cfgRefLine.value = c.ref_line ?? 25598.25;
-      cfgTarget.value = c.target_profit ?? 1000; cfgMaxLoss.value = Math.abs(Number(c.max_loss ?? 600));
-      cfgTrailAfter.value = c.trail_active_after ?? 500; cfgTrailStep.value = c.trail_profit_step ?? 250;
-      cfgFlipBuf.value = c.flip_buffer_pts ?? 12; cfgMaxFlips.value = c.max_flips_per_day ?? 4;
+      cfgMode.value = c.mode || "PAPER"; cfgIndex.value = c.index || "NIFTY";
+      const tf = Number(c.timeframe_min ?? 0);
+      cfgTfCustom.value = tf;
+      if ([1, 5, 15, 30, 60].includes(tf)) cfgTfSelect.value = String(tf);
+      else cfgTfSelect.value = "custom";
+      cfgLots.value = c.lots ?? 1; cfgPrevClose.value = c.prev_close ?? 0; cfgRefLine.value = c.ref_line ?? 0;
+      cfgTarget.value = c.target_profit ?? 0; cfgMaxLoss.value = Math.abs(Number(c.max_loss ?? 0));
+      cfgTrailAfter.value = c.trail_active_after ?? 0; cfgTrailStep.value = c.trail_profit_step ?? 0;
+      cfgFlipBuf.value = c.flip_buffer_pts ?? 0; cfgMaxFlips.value = c.max_flips_per_day ?? 0;
       cfgArmTime.value = c.arm_time || "05:00"; cfgOpenTime.value = c.open_time || "09:15"; cfgCloseTime.value = c.close_time || "15:25";
       upRedirectUri.value = c.upstox_redirect_uri || "https://127.0.0.1/callback";
       cfgCeKey.value = c.ce_instrument_key || ""; cfgPeKey.value = c.pe_instrument_key || "";
@@ -418,32 +368,25 @@
         kpiMarginSub.textContent = "Token: " + (s.token_status || "UNVERIFIED") + (s.token_user ? ` (${s.token_user})` : "");
         tokenBadge.textContent = s.token_status || "UNVERIFIED";
         tokenBadge.className = "badge " + (s.token_status === "VALID" ? "ok" : "warn");
-
-        if (!manualChart) curRef = Number(c.ref_line || 25598.25);
-        kpiSpot.textContent = Number(s.index_ltp || Number(c.ref_line || 25598.25)).toFixed(2);
-        kpiRef.textContent = `Ref: ${Number(c.ref_line || 25598.25).toFixed(2)} | Strike: ${s.fixed_strike || "--"}`;
+        curRef = Number(c.ref_line || 0);
+        kpiSpot.textContent = Number(s.index_ltp || 0).toFixed(2);
+        kpiRef.textContent = `Ref: ${curRef.toFixed(2)} | Strike: ${s.fixed_strike || 0}`;
         kpiPos.textContent = s.active_contract || s.position || "NONE";
         kpiPosSub.textContent = `Entry: ${Number(s.entry_price || 0).toFixed(2)} | LTP: ${Number(s.current_option_ltp || 0).toFixed(2)}`;
-
         const tot = Number(s.total_pnl || 0);
         kpiPnl.textContent = fmtRs(tot); setPnl(kpiPnl, tot);
         kpiPnlSub.textContent = `R: ${fmtRs(s.realized_pnl || 0)} | U: ${fmtRs(s.unrealized_pnl || 0)}`;
         if (s.key_basis_note) keyBasisNote.textContent = s.key_basis_note;
-
         const tt = s.today_trades || [];
         flipCountPill.textContent = "Events: " + tt.length;
         todayTradesBody.innerHTML = tt.length ? tt.map(ev => `
-          <tr>
-            <td>${esc(ev.time)}</td><td><b>${esc(ev.action)}</b></td><td>${esc(ev.strike)}</td>
-            <td>${ev.entry_price !== null ? Number(ev.entry_price).toFixed(2) : "--"}</td>
-            <td>${ev.exit_price !== null ? Number(ev.exit_price).toFixed(2) : "--"}</td>
-            <td class="${Number(ev.pnl || 0) >= 0 ? 'pos' : 'neg'}">${ev.pnl !== null ? fmtRs(ev.pnl) : "--"}</td>
-            <td>${esc(ev.note)}</td>
-          </tr>`).join("") : `<tr><td colspan="7" style="color:var(--muted);">No session trades yet</td></tr>`;
-
-        if (!manualChart && Array.isArray(s.chart_candles) && s.chart_candles.length) {
+          <tr><td>${esc(ev.time)}</td><td><b>${esc(ev.action)}</b></td><td>${esc(ev.strike)}</td>
+          <td>${ev.entry_price ?? "--"}</td><td>${ev.exit_price ?? "--"}</td>
+          <td class="${Number(ev.pnl || 0) >= 0 ? 'pos' : 'neg'}">${ev.pnl !== null && ev.pnl !== undefined ? fmtRs(ev.pnl) : "--"}</td>
+          <td>${esc(ev.note)}</td></tr>`).join("") : `<tr><td colspan="7" style="color:var(--muted);">No session trades yet</td></tr>`;
+        if (Array.isArray(s.chart_candles) && s.chart_candles.length) {
           chartCandles = s.chart_candles; chartSignals = s.chart_signals || [];
-          chartTitle = `${c.index || "NIFTY"} (${c.timeframe_min || 5}m) - ${s.chart_date || "Today"}`;
+          chartTitle = `${c.index || "NIFTY"} (${c.timeframe_min || 1}m) - ${s.chart_date || "Today"}`;
         }
         logBox.innerHTML = (s.logs || []).map(x => `<div>${esc(x)}</div>`).join("");
         drawChart();
@@ -451,53 +394,36 @@
     }
 
     async function saveCfg() {
-      manualChart = false;
       const payload = {
-        mode: cfgMode.value, index: cfgIndex.value, timeframe_min: Number(cfgTf.value || 5),
-        lots: Number(cfgLots.value || 1), prev_close: Number(cfgPrevClose.value || 25698.05),
-        ref_line: Number(cfgRefLine.value || 25598.25), target_profit: Number(cfgTarget.value || 0),
+        mode: cfgMode.value, index: cfgIndex.value, timeframe_min: getSelectedTf(),
+        lots: Number(cfgLots.value || 1), prev_close: Number(cfgPrevClose.value || 0),
+        ref_line: Number(cfgRefLine.value || 0), target_profit: Number(cfgTarget.value || 0),
         max_loss: Number(cfgMaxLoss.value || 0), trail_active_after: Number(cfgTrailAfter.value || 0),
         trail_profit_step: Number(cfgTrailStep.value || 0), flip_buffer_pts: Number(cfgFlipBuf.value || 0),
-        max_flips_per_day: Number(cfgMaxFlips.value || 4), arm_time: cfgArmTime.value,
+        max_flips_per_day: Number(cfgMaxFlips.value || 0), arm_time: cfgArmTime.value,
         open_time: cfgOpenTime.value, close_time: cfgCloseTime.value,
         upstox_redirect_uri: upRedirectUri.value.trim(), ce_instrument_key: cfgCeKey.value.trim(),
-        pe_instrument_key: cfgPeKey.value.trim(), manual_locked: false, credentials_locked: credLocked,
-        upstox_api_key: upApiKey.value.trim(),
-        upstox_api_secret: upApiSecret.value.trim(),
-        upstox_access_token: upAccessToken.value.trim(),
+        pe_instrument_key: cfgPeKey.value.trim(), manual_locked: true, credentials_locked: credLocked,
+        upstox_api_key: upApiKey.value.trim(), upstox_api_secret: upApiSecret.value.trim(), upstox_access_token: upAccessToken.value.trim(),
       };
       const d = await (await fetch("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).json();
       cfgDirty = false; fillForm(d.config, true); await refreshStatus();
+      alert("Settings saved & locked!");
     }
 
     async function verifyToken() {
-      manualChart = false;
-      const payload = {
-        credentials_locked: true,
-        upstox_api_key: upApiKey.value.trim(),
-        upstox_api_secret: upApiSecret.value.trim(),
-        upstox_access_token: upAccessToken.value.trim(),
-      };
-      const d = await (await fetch("/api/verify-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).json();
+      const d = await (await fetch("/api/verify-token", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ credentials_locked: true, upstox_api_key: upApiKey.value.trim(), upstox_api_secret: upApiSecret.value.trim(), upstox_access_token: upAccessToken.value.trim() }),
+      })).json();
       if (d.ce_instrument_key) cfgCeKey.value = d.ce_instrument_key;
       if (d.pe_instrument_key) cfgPeKey.value = d.pe_instrument_key;
-      if (d.ref_line) cfgRefLine.value = d.ref_line;
-      cfgDirty = false;
-      await refreshStatus();
+      cfgDirty = false; await refreshStatus();
       alert(d.valid ? `Verified: ${d.user || ""} | Capital: ${fmtRs(d.broker_margin || 0)}` : (d.message || "Invalid"));
     }
 
-    async function syncMarket() {
-      manualChart = false;
-      const d = await (await fetch("/api/sync-market", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: cfgIndex.value }) })).json();
-      if (d.ref_line) cfgRefLine.value = d.ref_line;
-      if (d.ce_instrument_key) cfgCeKey.value = d.ce_instrument_key;
-      if (d.pe_instrument_key) cfgPeKey.value = d.pe_instrument_key;
-      await refreshStatus();
-    }
-
     async function resolveKeys() {
-      const d = await (await fetch("/api/resolve-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: cfgIndex.value, prev_close: Number(cfgPrevClose.value || 25698.05) }) })).json();
+      const d = await (await fetch("/api/resolve-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: cfgIndex.value, prev_close: Number(cfgPrevClose.value || 0) }) })).json();
       if (d.ce_instrument_key) cfgCeKey.value = d.ce_instrument_key;
       if (d.pe_instrument_key) cfgPeKey.value = d.pe_instrument_key;
       await refreshStatus();
@@ -510,65 +436,18 @@
 
     async function exchangeCode() {
       const d = await (await fetch("/api/upstox/exchange-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: upAuthCode.value.trim(), upstox_api_key: upApiKey.value.trim(), upstox_api_secret: upApiSecret.value.trim(), upstox_redirect_uri: upRedirectUri.value.trim() }) })).json();
-      if (d.ok && d.access_token) { upAccessToken.value = d.access_token; await refreshStatus(); alert("Token updated & locked!"); }
+      if (d.ok && d.access_token) { upAccessToken.value = d.access_token; await refreshStatus(); alert("Token saved & locked!"); }
     }
 
     async function sendCtrl(cmd) {
       const d = await (await fetch("/api/control/" + cmd, { method: "POST" })).json();
-      if (d.status === "market_closed") alert("Market closed: " + (d.state?.market_status || ""));
+      if (d.status === "market_closed") return alert("Weekend closed");
       await refreshStatus();
     }
 
-    function renderSelectedDayTrades(r) {
-      if (!r) return;
-      const details = r.trade_details || [];
-      const expTxt = r.expiry_label || fmtExpiry(r.expiry_used);
-      selectedDayTitle.textContent = `Day Breakdown: ${r.date} • Expiry ${expTxt} • Strike ${r.strike_used} • Ref ${Number(r.ref_used || 0).toFixed(2)}`;
-      selectedDaySummary.textContent = `Trades: ${details.length} | PnL: ${fmtRs(r.pnl || 0)}`;
-      dayTradesBody.innerHTML = details.length ? details.map((t, i) => `
-        <tr>
-          <td>${i + 1}</td><td><b>${esc(t.contract || t.strike)}</b></td><td>${esc(t.entry_time)}</td>
-          <td>${Number(t.entry_price || 0).toFixed(2)}</td><td>${esc(t.exit_time)}</td>
-          <td>${Number(t.exit_price || 0).toFixed(2)}</td>
-          <td class="${Number(t.pnl || 0) >= 0 ? 'pos' : 'neg'}">${fmtRs(t.pnl || 0)}</td><td>${esc(t.reason)}</td>
-        </tr>`).join("") : `<tr><td colspan="8" style="color:var(--muted);">${esc(r.exit_reason || "No trades on " + r.date)}</td></tr>`;
-    }
-
-    async function runBt() {
-      const d = await (await fetch("/api/backtest", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          index: cfgIndex.value, timeframe_min: Number(cfgTf.value || 5), lots: Number(cfgLots.value || 1),
-          prev_close: Number(cfgPrevClose.value || 25698.05), ref_line: Number(cfgRefLine.value || 25598.25),
-          target_profit: Number(cfgTarget.value || 0), max_loss: Number(cfgMaxLoss.value || 0),
-          trail_active_after: Number(cfgTrailAfter.value || 0), trail_profit_step: Number(cfgTrailStep.value || 0),
-          flip_buffer_pts: Number(cfgFlipBuf.value || 0), max_flips_per_day: Number(cfgMaxFlips.value || 4),
-          days: Number(btDays.value || 20), use_day_first_candle_ref: btFirstCandleRef.checked, deduct_charges: btDeductCharges.checked,
-        }),
-      })).json();
-      btSourceBadge.textContent = "SOURCE: " + (d.data_source || "--");
-      if (!d.ok) return alert(d.error || "Backtest failed");
-      kpiBtPnl.textContent = fmtRs(d.overall_pnl || 0); setPnl(kpiBtPnl, d.overall_pnl || 0);
-      kpiBtSub.textContent = `W/L: ${d.win_days || 0}/${d.loss_days || 0} | Trades: ${d.total_trades || 0}`;
-      kpiExp.textContent = fmtRs(d.expectancy || 0);
-      kpiSharpe.textContent = `Sharpe: ${Number(d.sharpe_ratio || 0).toFixed(2)}`;
-      btMetrics.textContent = `Max Profit: ${fmtRs(d.max_profit || 0)} | Max Loss: ${fmtRs(d.max_loss_metric || 0)} • Click any date row below`;
-      monthlyBody.innerHTML = (d.monthly || []).map(m => `<tr><td>${esc(m.month)}</td><td>${m.trades}</td><td>${m.win_days}W/${m.loss_days}L</td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.pnl)}</td><td class="${m.cum_pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.cum_pnl)}</td></tr>`).join("");
-      btDailyCache = d.daily || [];
-      dailyBody.innerHTML = btDailyCache.map((r, i) => `<tr style="cursor:pointer" onclick="pickDayByIndex(${i})"><td><u>${esc(r.date)}</u></td><td>${esc(r.expiry_label || fmtExpiry(r.expiry_used))}</td><td>${esc(r.strike_used)}</td><td>${Number(r.ref_used).toFixed(2)}</td><td>${r.trades}</td><td class="${r.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(r.pnl)}</td></tr>`).join("");
-      if (btDailyCache.length) pickDayByIndex(btDailyCache.length - 1);
-    }
-
-    function pickDayByIndex(i) {
-      const r = btDailyCache[i]; if (!r) return;
-      manualChart = true; curRef = Number(r.ref_used || curRef);
-      chartCandles = r.candles || []; chartSignals = r.signals || [];
-      const expTxt = r.expiry_label || fmtExpiry(r.expiry_used);
-      chartTitle = `${cfgIndex.value} (${cfgTf.value}m) - ${r.date} [${expTxt} ${r.strike_used}]`;
-      drawChart(); renderSelectedDayTrades(r);
-    }
-
-    document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", () => { if (el.id.startsWith("cfg") || el.id.startsWith("up")) cfgDirty = true; }));
+    document.querySelectorAll("input, select").forEach(el => el.addEventListener("input", () => {
+      if (el.id.startsWith("cfg") || el.id.startsWith("up")) cfgDirty = true;
+    }));
     window.addEventListener("resize", drawChart);
     refreshStatus(); loadPaperReport(); setInterval(refreshStatus, 3000);
   </script>
