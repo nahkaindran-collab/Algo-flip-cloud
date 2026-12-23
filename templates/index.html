@@ -42,10 +42,13 @@
     input, select { width:100%; background:var(--bg); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:7px 9px; font-size:12px; }
     input[readonly], input:disabled { opacity:.65; cursor:not-allowed; }
     canvas#refChart, canvas#btCurve { width:100%; height:260px; display:block; background:var(--bg); border:1px solid var(--line); border-radius:10px; }
-    .table-box { max-height:215px; overflow:auto; border:1px solid var(--line); border-radius:10px; }
+    .table-box { max-height:225px; overflow:auto; border:1px solid var(--line); border-radius:10px; }
     table { width:100%; border-collapse:collapse; font-size:12px; }
     th, td { padding:7px 9px; border-bottom:1px solid var(--line); text-align:left; white-space:nowrap; }
     th { background:var(--surface-2); color:var(--muted); position:sticky; top:0; }
+    tr.click-row { cursor:pointer; }
+    tr.click-row:hover { background:rgba(56,189,248,.08); }
+    tr.active-row { background:rgba(56,189,248,.18); outline:1px solid rgba(56,189,248,.5); }
     .log-box { background:var(--bg); border:1px solid var(--line); border-radius:10px; padding:9px; max-height:130px; overflow:auto; font-family:monospace; font-size:11px; color:#cbd5e1; }
     .hint { background:var(--surface-2); border:1px dashed var(--line); border-radius:9px; padding:8px 10px; font-size:11px; color:var(--muted); }
   </style>
@@ -85,7 +88,13 @@
     </div>
 
     <div class="panel">
-      <div class="sec-head"><span>09:15 Session Chart & Arrow Signals</span><span class="badge warn">Yellow = 1st Candle Close Ref | ▲ CE | ▼ PE</span></div>
+      <div class="sec-head">
+        <span id="chartHeading">09:15 Session Chart & Arrow Signals</span>
+        <div class="actions">
+          <span class="badge warn">Yellow = 1st Candle Close Ref | ▲ CE | ▼ PE</span>
+          <button id="resetChartBtn" onclick="resetChartToToday()" style="display:none;">RESET TO TODAY</button>
+        </div>
+      </div>
       <canvas id="refChart"></canvas>
     </div>
 
@@ -117,6 +126,24 @@
         <div class="table-box">
           <table><thead><tr><th>Date</th><th>Strike</th><th>Expiry</th><th>Trades</th><th>PnL</th><th>Reason</th></tr></thead><tbody id="btDailyBody"><tr><td colspan="6" style="color:var(--muted);">Run backtest</td></tr></tbody></table>
         </div>
+      </div>
+
+      <div class="sec-head" style="margin-top:4px;">
+        <span id="btDrillTitle">Selected Date Trades (Click any Date row above)</span>
+        <span id="btDrillMeta" class="badge">Date: --</span>
+      </div>
+      <div class="table-box" style="max-height:210px;">
+        <table>
+          <thead>
+            <tr>
+              <th>Contract</th><th>Side</th><th>Entry Time</th><th>Entry Price</th>
+              <th>Exit Time</th><th>Exit Price</th><th>Trail SL</th><th>PnL</th><th>Reason</th>
+            </tr>
+          </thead>
+          <tbody id="btDrillBody">
+            <tr><td colspan="9" style="color:var(--muted);">Click a date in Daily Report to view entry/exit prices, times, and load its chart.</td></tr>
+          </tbody>
+        </table>
       </div>
     </div>
 
@@ -205,7 +232,10 @@
 
   <script>
     let cfgDirty = false, credLocked = true, credManualUnlocked = false;
-    let curRef = 0, chartTitle = "09:15 Session Chart", chartCandles = [], chartSignals = [], btDaily = [];
+    let curRef = 0, chartTitle = "09:15 Session Chart", chartCandles = [], chartSignals = [];
+    let liveChartTitle = "09:15 Session Chart", liveChartCandles = [], liveChartSignals = [], liveCurRef = 0;
+    let inspectDate = null;
+    let btDaily = [];
 
     const fmtRs = n => (Number(n || 0) < 0 ? "-" : "") + "₹" + Math.abs(Number(n || 0)).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const esc = s => String(s ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -253,6 +283,63 @@
       ctx.stroke(); ctx.restore();
     }
 
+    function renderBtDrill(dayObj) {
+      if (!dayObj) return;
+      const trades = dayObj.trade_details || [];
+      btDrillTitle.textContent = `Backtest Trades — ${dayObj.date} (Strike ${dayObj.strike_used} | ${dayObj.expiry_label || ""})`;
+      btDrillMeta.textContent = `Ref: ${Number(dayObj.ref_used || 0).toFixed(2)} | PnL: ${fmtRs(dayObj.pnl)} | Trades: ${trades.length}`;
+      btDrillBody.innerHTML = trades.length ? trades.map(t => `
+        <tr>
+          <td><b>${esc(t.contract || t.strike || "")}</b></td>
+          <td>${esc(t.side || "")}</td>
+          <td>${esc(t.entry_time || "--")}</td>
+          <td>${t.entry_price !== undefined ? Number(t.entry_price).toFixed(2) : "--"}</td>
+          <td>${esc(t.exit_time || "--")}</td>
+          <td>${t.exit_price !== undefined ? Number(t.exit_price).toFixed(2) : "--"}</td>
+          <td>${t.trail_sl !== undefined ? Number(t.trail_sl).toFixed(2) : "--"}</td>
+          <td class="${Number(t.pnl || 0) >= 0 ? 'pos' : 'neg'}">${fmtRs(t.pnl)}</td>
+          <td>${esc(t.reason || "")}</td>
+        </tr>`).join("") : `<tr><td colspan="9" style="color:var(--muted);">No trades on ${esc(dayObj.date)} (${esc(dayObj.exit_reason || "")})</td></tr>`;
+    }
+
+    function selectBacktestDate(dateStr) {
+      const dayObj = btDaily.find(d => d.date === dateStr);
+      if (!dayObj) return;
+      inspectDate = dateStr;
+      resetChartBtn.style.display = "inline-block";
+      chartCandles = dayObj.candles || [];
+      chartSignals = dayObj.signals || [];
+      curRef = Number(dayObj.ref_used || (chartCandles[0] && chartCandles[0].close) || 0);
+      chartTitle = `BACKTEST ${cfgIndex.value} (${btTf.value}m) - ${dayObj.date}`;
+      chartHeading.textContent = `Backtest Chart — ${dayObj.date} (Strike ${dayObj.strike_used})`;
+      renderBtDailyTable();
+      renderBtDrill(dayObj);
+      drawChart();
+      refChart.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    }
+
+    function resetChartToToday() {
+      inspectDate = null;
+      resetChartBtn.style.display = "none";
+      chartCandles = liveChartCandles;
+      chartSignals = liveChartSignals;
+      curRef = liveCurRef;
+      chartTitle = liveChartTitle;
+      chartHeading.textContent = "09:15 Session Chart & Arrow Signals";
+      renderBtDailyTable();
+      drawChart();
+    }
+
+    function renderBtDailyTable() {
+      btDailyBody.innerHTML = btDaily.map(d => {
+        const activeCls = inspectDate === d.date ? "click-row active-row" : "click-row";
+        return `<tr class="${activeCls}" onclick="selectBacktestDate('${esc(d.date)}')">
+          <td><b>${esc(d.date)}</b></td><td>${d.strike_used}</td><td>${esc(d.expiry_label)}</td>
+          <td>${d.trades}</td><td class="${d.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(d.pnl)}</td><td>${esc(d.exit_reason)}</td>
+        </tr>`;
+      }).join("") || `<tr><td colspan="6">No rows</td></tr>`;
+    }
+
     async function runBacktest() {
       btSummaryPill.textContent = "Running...";
       const res = await (await fetch("/api/backtest", {
@@ -263,8 +350,9 @@
       btSummaryPill.textContent = `PnL: ${fmtRs(res.overall_pnl)} | Trades: ${res.total_trades} | W/L: ${res.win_days}/${res.loss_days}`;
       btDaily = res.daily || [];
       btMonthlyBody.innerHTML = (res.monthly || []).map(m => `<tr><td>${esc(m.month)}</td><td>${m.trades}</td><td>${m.win_days}/${m.loss_days}</td><td class="${m.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(m.pnl)}</td><td>${fmtRs(m.cum_pnl)}</td></tr>`).join("") || `<tr><td colspan="5">No rows</td></tr>`;
-      btDailyBody.innerHTML = btDaily.map(d => `<tr><td>${esc(d.date)}</td><td>${d.strike_used}</td><td>${esc(d.expiry_label)}</td><td>${d.trades}</td><td class="${d.pnl >= 0 ? 'pos' : 'neg'}">${fmtRs(d.pnl)}</td><td>${esc(d.exit_reason)}</td></tr>`).join("") || `<tr><td colspan="6">No rows</td></tr>`;
+      renderBtDailyTable();
       drawBtCurve();
+      if (btDaily.length) selectBacktestDate(btDaily[btDaily.length - 1].date);
     }
 
     async function loadBtHistory() {
@@ -310,7 +398,7 @@
       const ctx = cv.getContext("2d"); ctx.save(); ctx.scale(dpr, dpr);
       ctx.fillStyle = "#060911"; ctx.fillRect(0, 0, w, h);
       const cs = chartCandles.length ? chartCandles : [{ time: "09:15", open: curRef, high: curRef, low: curRef, close: curRef }];
-      const refLineVal = Number((cs[0] && cs[0].close !== undefined) ? cs[0].close : curRef) || curRef;
+      const refLineVal = Number(curRef || (cs[0] && cs[0].close) || 0);
       const padL = 12, padR = 76, padT = 26, padB = 24, pw = Math.max(50, w - padL - padR), ph = Math.max(50, h - padT - padB);
       let minP = refLineVal, maxP = refLineVal;
       cs.forEach(c => { minP = Math.min(minP, Number(c.low ?? c.close)); maxP = Math.max(maxP, Number(c.high ?? c.close)); });
@@ -318,7 +406,7 @@
       const toY = p => padT + ((yMax - Number(p)) / (yMax - yMin || 1)) * ph, yRef = toY(refLineVal);
       ctx.strokeStyle = "#facc15"; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.beginPath(); ctx.moveTo(padL, yRef); ctx.lineTo(w - padR, yRef); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = "#facc15"; ctx.fillRect(w - padR + 2, yRef - 9, padR - 4, 18); ctx.fillStyle = "#060911"; ctx.font = "bold 10px monospace"; ctx.fillText(Number(refLineVal).toFixed(2), w - padR + 4, yRef + 3);
-      ctx.fillStyle = "#f1f5f9"; ctx.font = "bold 11px sans-serif"; ctx.fillText(`${chartTitle} | 1st Close Ref: ${Number(refLineVal).toFixed(2)}`, padL, 15);
+      ctx.fillStyle = "#f1f5f9"; ctx.font = "bold 11px sans-serif"; ctx.fillText(`${chartTitle} | Ref: ${Number(refLineVal).toFixed(2)}`, padL, 15);
       const stepX = pw / Math.max(1, cs.length), cw = Math.max(2.5, Math.min(12, stepX * 0.6)), xMap = {};
       cs.forEach((c, i) => {
         const cx = padL + i * stepX + stepX * 0.5; xMap[c.time] = cx;
@@ -370,21 +458,26 @@
         tokenBadge.className = "badge " + (s.token_status === "VALID" ? "ok" : "warn");
 
         if (Array.isArray(s.chart_candles) && s.chart_candles.length) {
-          chartCandles = s.chart_candles; chartSignals = s.chart_signals || [];
-          chartTitle = `${c.index || "NIFTY"} (${c.timeframe_min || 1}m) - ${s.chart_date || "Today"}`;
+          liveChartCandles = s.chart_candles; liveChartSignals = s.chart_signals || [];
+          liveChartTitle = `${c.index || "NIFTY"} (${c.timeframe_min || 1}m) - ${s.chart_date || "Today"}`;
         }
-        const firstClose = Number(s.first_candle_close || (chartCandles[0] && chartCandles[0].close) || 0);
+        const firstClose = Number(s.first_candle_close || (liveChartCandles[0] && liveChartCandles[0].close) || 0);
         const cfgRef = Number(c.ref_line || 0);
-        curRef = firstClose > 0 ? firstClose : cfgRef;
-        if (cfgRefLine && !cfgDirty && curRef > 0) cfgRefLine.value = curRef.toFixed(2);
+        liveCurRef = firstClose > 0 ? firstClose : cfgRef;
+        if (cfgRefLine && !cfgDirty && liveCurRef > 0) cfgRefLine.value = liveCurRef.toFixed(2);
 
         const prevCloseVal = Number(c.prev_close || s.prev_day_close || 0);
         if (cfgPrevClose && !cfgDirty && prevCloseVal > 0 && Number(cfgPrevClose.value || 0) <= 0) {
           cfgPrevClose.value = prevCloseVal.toFixed(2);
         }
 
+        if (!inspectDate) {
+          chartCandles = liveChartCandles; chartSignals = liveChartSignals;
+          curRef = liveCurRef; chartTitle = liveChartTitle;
+        }
+
         kpiSpot.textContent = Number(s.index_ltp || 0).toFixed(2);
-        kpiRef.textContent = `Ref: ${curRef.toFixed(2)} | Prev: ${prevCloseVal.toFixed(2)} | Strike: ${s.fixed_strike || 0}`;
+        kpiRef.textContent = `Ref: ${liveCurRef.toFixed(2)} | Prev: ${prevCloseVal.toFixed(2)} | Strike: ${s.fixed_strike || 0}`;
         kpiPos.textContent = s.active_contract || s.position || "NONE";
         kpiPosSub.textContent = `Entry: ${Number(s.entry_price || 0).toFixed(2)} | LTP: ${Number(s.current_option_ltp || 0).toFixed(2)}`;
         const tot = Number(s.total_pnl || 0);
