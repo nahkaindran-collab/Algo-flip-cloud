@@ -52,6 +52,12 @@
     table{width:100%;border-collapse:collapse;font-size:12px}
     th,td{padding:7px 9px;border-bottom:1px solid #1b2538;text-align:left;white-space:nowrap}
     th{position:sticky;top:0;background:#101726;color:var(--mut);font-weight:600;z-index:1}
+    tbody tr.clickable{cursor:pointer}
+    tbody tr.clickable:hover{background:#182338}
+    tbody tr.selected-row{background:#172b4d;outline:1px solid #3b82f6}
+    .detail-box{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px;display:grid;gap:8px}
+    .detail-meta{display:flex;flex-wrap:wrap;gap:8px;font-size:12px}
+    .detail-meta span{background:#121a2a;border:1px solid var(--line);border-radius:7px;padding:4px 8px}
     .log{background:#090d14;border:1px solid var(--line);border-radius:8px;padding:8px;font-family:ui-monospace,Consolas,monospace;font-size:11px;max-height:190px;overflow:auto;white-space:pre-line;color:#cbd5e1}
     .note{font-size:12px;color:var(--mut)}
     .banner{padding:8px 12px;border-radius:8px;border:1px solid var(--line);background:#0d1524;font-size:12px}
@@ -75,7 +81,7 @@
       <button id="btnStart" class="btn-start" onclick="controlBot('start')">START BOT (ARM ONCE)</button>
       <button id="btnStop" class="btn-stop" onclick="controlBot('stop')">STOP & EXIT</button>
       <button class="btn-sec" onclick="controlBot('reset')">RESET DAY</button>
-      <button class="btn-pri" onclick="refreshAll(true)">REFRESH</button>
+      <button class="btn-pri" onclick="clearPreviewAndRefresh()">REFRESH</button>
     </div>
   </div>
 
@@ -100,7 +106,10 @@
     <div class="card">
       <h2>
         <span id="chartTitle">Index Intraday Chart</span>
-        <span id="keyBasisNote" class="note">Session --</span>
+        <div class="controls">
+          <span id="keyBasisNote" class="note">Session --</span>
+          <button id="btnBackToLive" class="btn-sec hidden" onclick="clearPreviewAndRefresh()">BACK TO LIVE</button>
+        </div>
       </h2>
       <div class="chart-box"><canvas id="liveChart"></canvas></div>
     </div>
@@ -173,9 +182,22 @@
     <div class="chart-box-sm"><canvas id="btChart"></canvas></div>
     <div class="table-wrap">
       <table>
-        <thead><tr><th>Date</th><th>Strike</th><th>Expiry</th><th>Ref</th><th>Trades</th><th>Reason</th><th>P&L</th><th>Cum P&L</th></tr></thead>
+        <thead><tr><th>Date</th><th>Strike</th><th>Expiry</th><th>Ref</th><th>Trades</th><th>Flips</th><th>Reason</th><th>P&L</th><th>Cum P&L</th></tr></thead>
         <tbody id="btBody"></tbody>
       </table>
+    </div>
+    <div id="btDayDetail" class="detail-box hidden">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+        <strong id="btDetailTitle">Selected Date Trades</strong>
+        <button class="btn-pri" onclick="openSelectedDayInLiveChart()">VIEW IN LIVE CHART</button>
+      </div>
+      <div id="btDetailMeta" class="detail-meta"></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Contract</th><th>Side</th><th>Entry Time</th><th>Exit Time</th><th>Entry</th><th>Exit</th><th>Trail SL</th><th>P&L</th><th>Reason</th></tr></thead>
+          <tbody id="btDetailBody"></tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -201,6 +223,10 @@
 <script>
 let liveChart = null, btChart = null;
 let cfgDirty = false, credsDirty = false;
+let lastBacktestDaily = [];
+let selectedBtDate = null;
+let chartPreviewDay = null;
+let latestLiveConfig = {}, latestLiveState = {};
 
 function fmtRs(v){
   const n = Number(v || 0);
@@ -267,7 +293,7 @@ document.querySelectorAll("#tab-settings input, #tab-settings select").forEach(e
   }
 });
 
-function renderLiveChart(candles, signals, refLine){
+function renderLiveChart(candles, signals, refLine, titleText, basisText){
   const ctx = document.getElementById("liveChart").getContext("2d");
   const labels = (candles || []).map(c => c.time);
   const closes = (candles || []).map(c => c.close);
@@ -287,12 +313,22 @@ function renderLiveChart(candles, signals, refLine){
     ]},
     options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{labels:{color:"#cbd5e1"}}}, scales:{x:{ticks:{color:"#8fa0bd"}},y:{ticks:{color:"#8fa0bd"}}}}
   });
+  if(titleText) document.getElementById("chartTitle").textContent = titleText;
+  if(basisText) document.getElementById("keyBasisNote").textContent = basisText;
+  document.getElementById("btnBackToLive").classList.toggle("hidden", !chartPreviewDay);
+}
+
+function clearPreviewAndRefresh(){
+  chartPreviewDay = null;
+  refreshAll(true);
 }
 
 async function refreshAll(force=false){
   try{
     const data = await safeJsonFetch("/api/status");
     const c = data.config || {}, s = data.state || {};
+    latestLiveConfig = c;
+    latestLiveState = s;
     fillConfigForm(c);
 
     const modeB = document.getElementById("modeBadge");
@@ -325,9 +361,6 @@ async function refreshAll(force=false){
     document.getElementById("kMargin").textContent = fmtRs(s.broker_margin);
     document.getElementById("kUser").textContent = "User: " + (s.token_user || "--");
 
-    document.getElementById("chartTitle").textContent = `${c.index || "NIFTY"} (${c.timeframe_min || 5}m)`;
-    document.getElementById("keyBasisNote").textContent = s.key_basis_note || "Session --";
-
     const tb = document.getElementById("todayTradesBody");
     tb.innerHTML = (s.today_trades || []).map(t => `
       <tr>
@@ -338,15 +371,88 @@ async function refreshAll(force=false){
     `).join("") || `<tr><td colspan="6" class="note">No trades today</td></tr>`;
 
     document.getElementById("logBox").textContent = (s.logs || []).join("\n");
+
+    if(chartPreviewDay){
+      const row = lastBacktestDaily.find(d => d.date === chartPreviewDay);
+      if(row && (force || !liveChart)){
+        renderLiveChart(
+          row.candles || [], row.signals || [], row.ref_used || 0,
+          `${c.index || "NIFTY"} Backtest Preview (${row.date})`,
+          `Strike ${row.strike_used} | Expiry ${row.expiry_label || row.expiry_used} | Ref ${row.ref_used} | P&L ${fmtRs(row.pnl)}`
+        );
+      }
+      return;
+    }
+
     if(force || !liveChart || (s.chart_candles || []).length){
-      renderLiveChart(s.chart_candles || [], s.chart_signals || [], c.ref_line || 0);
+      renderLiveChart(
+        s.chart_candles || [], s.chart_signals || [], c.ref_line || 0,
+        `${c.index || "NIFTY"} (${c.timeframe_min || 5}m)`,
+        s.key_basis_note || "Session --"
+      );
     }
   }catch(e){
     setBanner("Status fetch error: " + e.message, "bad");
   }
 }
 
+function renderBacktestDayDetail(dayObj){
+  const box = document.getElementById("btDayDetail");
+  if(!dayObj){ box.classList.add("hidden"); return; }
+  box.classList.remove("hidden");
+  const details = dayObj.trade_details || [];
+  const flipsCount = details.filter(t => String(t.reason || "").toLowerCase().includes("flip")).length;
+  document.getElementById("btDetailTitle").textContent = `Trade Breakdown — ${dayObj.date}`;
+  document.getElementById("btDetailMeta").innerHTML = `
+    <span>Strike: <b>${dayObj.strike_used}</b></span>
+    <span>Expiry: <b>${dayObj.expiry_label || dayObj.expiry_used || "--"}</b></span>
+    <span>Ref: <b>${Number(dayObj.ref_used || 0).toFixed(2)}</b></span>
+    <span>Trades: <b>${dayObj.trades ?? details.length}</b></span>
+    <span>Flips: <b>${flipsCount}</b></span>
+    <span>P&L: <b class="${Number(dayObj.pnl||0)>0?'pos':(Number(dayObj.pnl||0)<0?'neg':'')}">${fmtRs(dayObj.pnl)}</b></span>
+    <span>Reason: <b>${dayObj.exit_reason || "--"}</b></span>
+  `;
+  document.getElementById("btDetailBody").innerHTML = details.map(t => `
+    <tr>
+      <td>${t.contract || t.strike || "--"}</td>
+      <td>${t.side || "--"}</td>
+      <td>${t.entry_time || "--"}</td>
+      <td>${t.exit_time || "--"}</td>
+      <td>${t.entry_price ?? "--"}</td>
+      <td>${t.exit_price ?? "--"}</td>
+      <td>${t.trail_sl ?? "--"}</td>
+      <td class="${Number(t.pnl||0)>0?'pos':(Number(t.pnl||0)<0?'neg':'')}">${t.pnl != null ? fmtRs(t.pnl) : "--"}</td>
+      <td>${t.reason || "--"}</td>
+    </tr>
+  `).join("") || `<tr><td colspan="9" class="note">No trades on ${dayObj.date}</td></tr>`;
+}
+
+function selectBacktestDate(dateStr, openLiveChart=false){
+  const row = lastBacktestDaily.find(d => d.date === dateStr);
+  if(!row) return;
+  selectedBtDate = dateStr;
+  document.querySelectorAll("#btBody tr.clickable").forEach(tr => {
+    tr.classList.toggle("selected-row", tr.dataset.date === dateStr);
+  });
+  renderBacktestDayDetail(row);
+  if(openLiveChart){
+    chartPreviewDay = dateStr;
+    const idxName = latestLiveConfig.index || document.getElementById("cfgIndex").value || "NIFTY";
+    renderLiveChart(
+      row.candles || [], row.signals || [], row.ref_used || 0,
+      `${idxName} Backtest Preview (${row.date})`,
+      `Strike ${row.strike_used} | Expiry ${row.expiry_label || row.expiry_used} | Ref ${row.ref_used} | P&L ${fmtRs(row.pnl)}`
+    );
+    switchTab("live");
+  }
+}
+
+function openSelectedDayInLiveChart(){
+  if(selectedBtDate) selectBacktestDate(selectedBtDate, true);
+}
+
 async function controlBot(cmd){
+  if(cmd === "start") chartPreviewDay = null;
   const res = await safeJsonFetch("/api/control/" + cmd, {method:"POST"});
   setBanner(`${cmd.toUpperCase()}: ${res.status || "ok"}`, res.status === "ok" ? "ok" : "bad");
   refreshAll(true);
@@ -462,17 +568,28 @@ async function runBacktest(){
       document.getElementById("btSummary").className = "banner bad";
       return;
     }
-    document.getElementById("btSummary").textContent = `Total P&L: ${fmtRs(res.overall_pnl)} | Trades: ${res.total_trades} | Win/Loss Days: ${res.win_days}/${res.loss_days} | Sharpe: ${res.sharpe_ratio}`;
+    document.getElementById("btSummary").textContent = `Total P&L: ${fmtRs(res.overall_pnl)} | Trades: ${res.total_trades} | Win/Loss Days: ${res.win_days}/${res.loss_days} | Sharpe: ${res.sharpe_ratio} (Click any date row to view trades & chart)`;
     document.getElementById("btSummary").className = "banner ok";
     const daily = res.daily || [];
-    document.getElementById("btBody").innerHTML = daily.map(d => `
-      <tr>
-        <td>${d.date}</td><td>${d.strike_used}</td><td>${d.expiry_label || d.expiry_used}</td>
-        <td>${d.ref_used}</td><td>${d.trades}</td><td>${d.exit_reason}</td>
-        <td class="${d.pnl>0?'pos':(d.pnl<0?'neg':'')}">${fmtRs(d.pnl)}</td>
-        <td class="${d.cum_pnl>0?'pos':(d.cum_pnl<0?'neg':'')}">${fmtRs(d.cum_pnl)}</td>
-      </tr>
-    `).join("");
+    lastBacktestDaily = daily;
+    document.getElementById("btBody").innerHTML = daily.map(d => {
+      const flipsCount = (d.trade_details || []).filter(t => String(t.reason || "").toLowerCase().includes("flip")).length;
+      return `
+        <tr class="clickable ${selectedBtDate === d.date ? 'selected-row' : ''}" data-date="${d.date}" onclick="selectBacktestDate('${d.date}', true)">
+          <td>${d.date}</td><td>${d.strike_used}</td><td>${d.expiry_label || d.expiry_used}</td>
+          <td>${d.ref_used}</td><td>${d.trades}</td><td>${flipsCount}</td><td>${d.exit_reason}</td>
+          <td class="${d.pnl>0?'pos':(d.pnl<0?'neg':'')}">${fmtRs(d.pnl)}</td>
+          <td class="${d.cum_pnl>0?'pos':(d.cum_pnl<0?'neg':'')}">${fmtRs(d.cum_pnl)}</td>
+        </tr>
+      `;
+    }).join("");
+    const activeRow = daily.find(d => d.date === selectedBtDate) || daily[daily.length - 1];
+    if(activeRow){
+      selectedBtDate = activeRow.date;
+      renderBacktestDayDetail(activeRow);
+    }else{
+      renderBacktestDayDetail(null);
+    }
     const ctx = document.getElementById("btChart").getContext("2d");
     if(btChart) btChart.destroy();
     btChart = new Chart(ctx, {
