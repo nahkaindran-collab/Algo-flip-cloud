@@ -44,8 +44,8 @@ cfg = {
     "max_loss": 0.0,
     "init_sl_pts": 0.0,
     "trail_step_pts": 0.0,
-    "trail_active_after": 0.0,
-    "trail_profit_step": 0.0,
+    "trail_active_after": 600.0,
+    "trail_profit_step": 300.0,
     "flip_buffer_pts": 0.0,
     "max_flips_per_day": 3,
     "arm_time": "05:00",
@@ -250,6 +250,7 @@ def load_runtime_snapshot():
                     st["token_user"] = saved_st.get("token_user") or ""
                     st["last_verify_msg"] = saved_st.get("last_verify_msg") or ""
                     st["broker_margin"] = saved_st.get("broker_margin") or 0.0
+                    st["prev_day_close"] = saved_st.get("prev_day_close") or 0.0
                     if saved_st.get("armed") or saved_st.get("running"):
                         st["armed"] = True
                         st["armed_date"] = today_s
@@ -413,7 +414,7 @@ def fetch_broker_margin(token=None, force=False):
     _last_margin_ts = time.time()
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     try:
-        r = _http_session.get("https://api.upstox.com/v2/user/get-funds-and-margin", headers=headers, timeout=4)
+        r = _http_session.get("https://api.upstox.com/v2/user/get-funds-and-margin", headers=headers, timeout=5)
         if r.status_code == 200:
             m_val = _extract_margin(r.json() or {})
             if m_val is not None:
@@ -439,7 +440,7 @@ def validate_upstox_token(token):
         return cached["res"]
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     try:
-        r = _http_session.get("https://api.upstox.com/v2/user/profile", headers=headers, timeout=4)
+        r = _http_session.get("https://api.upstox.com/v2/user/profile", headers=headers, timeout=5)
         if r.status_code == 200:
             data = (r.json() or {}).get("data") or {}
             uname = data.get("user_name") or data.get("user_id") or "Verified"
@@ -449,6 +450,12 @@ def validate_upstox_token(token):
             msg = f"VALID ({uname}) | Capital: Rs.{float(m_val or 0.0):,.2f}"
             st["last_verify_msg"] = msg
             add_log(f"Token Verified: {uname}")
+            try:
+                refresh_current_day_chart(force=True, update_ref=not cfg.get("manual_locked"))
+                if int(st.get("fixed_strike") or 0) > 0:
+                    resolve_option_keys(cfg.get("index"), st["fixed_strike"], ref_date=ist_now().date(), apply_to_cfg=True, strict_date=False)
+            except Exception:
+                pass
             res = {"valid": True, "status": "VALID", "user": uname, "broker_margin": m_val, "message": msg}
             _verify_cache[tok] = {"ts": time.time(), "res": res}
             return res
@@ -464,7 +471,7 @@ def validate_upstox_token(token):
         _verify_cache[tok] = {"ts": time.time(), "res": res}
         return res
     except requests.Timeout:
-        msg = "Upstox verify timeout (4s). Try again."
+        msg = "Upstox verify timeout (5s). Try again."
         st["last_verify_msg"] = msg
         return {"valid": False, "status": "TIMEOUT", "message": msg}
     except Exception as e:
@@ -481,7 +488,7 @@ def fetch_upstox_ltp_map(keys_list, token=""):
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     out = {}
     try:
-        r = _http_session.get("https://api.upstox.com/v2/market-quote/ltp", params={"instrument_key": ",".join(keys)}, headers=headers, timeout=4)
+        r = _http_session.get("https://api.upstox.com/v2/market-quote/ltp", params={"instrument_key": ",".join(keys)}, headers=headers, timeout=5)
         if r.status_code == 200:
             data = (r.json() or {}).get("data") or {}
             for _, obj in data.items():
@@ -550,7 +557,7 @@ def _load_instruments(idx):
     cached = _inst_cache.get(url)
     if cached and (time.time() - cached["ts"]) < 3600:
         return cached["rows"]
-    resp = _http_session.get(url, timeout=10)
+    resp = _http_session.get(url, timeout=12)
     resp.raise_for_status()
     rows = list(csv.DictReader(io.StringIO(gzip.decompress(resp.content).decode("utf-8", errors="ignore"))))
     _inst_cache[url] = {"ts": time.time(), "rows": rows}
@@ -561,7 +568,7 @@ def resolve_option_keys(idx, strike, ref_date=None, apply_to_cfg=True, strict_da
     idx = norm_idx(idx)
     strike_num = float(strike or 0.0)
     if strike_num <= 0:
-        return {"ok": False, "error": "Strike is 0", "lot_size": get_lot_size(idx), "expiry": "", "ce_instrument_key": "", "pe_instrument_key": ""}
+        return {"ok": False, "error": "Strike is 0 (Verify token or enter Prev Close)", "lot_size": get_lot_size(idx), "expiry": "", "ce_instrument_key": "", "pe_instrument_key": ""}
     anchor_d = ref_date or ist_now().date()
     today_d = ist_now().date()
     rows = _load_instruments(idx)
@@ -649,7 +656,7 @@ def fetch_today_intraday_1m(inst_key, token=""):
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     for u in (f"https://api.upstox.com/v2/historical-candle/intraday/{enc_key}/1minute", f"https://api.upstox.com/v3/historical-candle/intraday/{enc_key}/1minute"):
         try:
-            r = _http_session.get(u, headers=headers, timeout=4)
+            r = _http_session.get(u, headers=headers, timeout=5)
             if r.status_code == 200:
                 body = r.json() or {}
                 data = body.get("data") or {}
@@ -725,7 +732,7 @@ def _record_live_1m_tick(date_s, spot_val):
 def _fetch_upstox_range_chunk(enc_key, interval_path, from_s, to_s, headers):
     for u in (f"https://api.upstox.com/v2/historical-candle/{enc_key}/{interval_path}/{to_s}/{from_s}", f"https://api.upstox.com/v3/historical-candle/{enc_key}/{interval_path}/{to_s}/{from_s}"):
         try:
-            r = _http_session.get(u, headers=headers, timeout=4)
+            r = _http_session.get(u, headers=headers, timeout=5)
             if r.status_code == 200:
                 body = r.json() or {}
                 data = body.get("data") or {}
@@ -743,7 +750,7 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
     days_clamped = max(1, min(int(days or 5), 1825))
     cache_key = (tok[-12:], inst_key, unit, str(interval), days_clamped)
     cached = _hist_cache.get(cache_key)
-    if not bypass_cache and cached and (time.time() - cached["ts"]) < 300:
+    if not bypass_cache and cached and (time.time() - cached["ts"]) < 600:
         return cached["rows"]
     enc_key = requests.utils.quote(inst_key, safe="")
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
@@ -782,7 +789,7 @@ def refresh_current_day_chart(force=False, update_ref=False):
     today_s = ist_now().strftime("%Y-%m-%d")
     idx = norm_idx(cfg.get("index"))
     idx_key = UPSTOX_IDX_KEYS.get(idx, "")
-    tf_min = max(1, min(int(cfg.get("timeframe_min") or 1), 240))
+    tf_min = max(1, min(int(cfg.get("timeframe_min") or 5), 240))
     tok = (cfg.get("upstox_access_token") or "").strip()
     today_1m = []
     if tok and idx_key:
@@ -791,14 +798,16 @@ def refresh_current_day_chart(force=False, update_ref=False):
             st["index_ltp"] = round(float(ltp_m[idx_key]), 2)
             _record_live_1m_tick(today_s, float(ltp_m[idx_key]))
         today_1m = fetch_today_intraday_1m(idx_key, tok)
-        if float(cfg.get("prev_close") or 0.0) <= 0 or float(st.get("prev_day_close") or 0.0) <= 0:
-            d_cs = [c for c in fetch_upstox_historical(idx_key, unit="days", days=10, token=tok) if c["date"] < today_s]
-            if d_cs:
-                prev_c = round(float(d_cs[-1]["close"]), 2)
-                st["prev_day_close"] = prev_c
-                if float(cfg.get("prev_close") or 0.0) <= 0:
-                    cfg["prev_close"] = prev_c
-                    st["fixed_strike"] = get_rounded_strike(prev_c, idx)
+        d_cs = [c for c in fetch_upstox_historical(idx_key, unit="days", days=12, token=tok) if c["date"] < today_s]
+        if d_cs:
+            prev_c = round(float(d_cs[-1]["close"]), 2)
+            st["prev_day_close"] = prev_c
+            if float(cfg.get("prev_close") or 0.0) <= 0 or (force and not cfg.get("manual_locked")):
+                cfg["prev_close"] = prev_c
+            if float(st.get("index_ltp") or 0.0) <= 0:
+                st["index_ltp"] = prev_c
+        if float(cfg.get("prev_close") or 0.0) > 0:
+            st["fixed_strike"] = get_rounded_strike(cfg["prev_close"], idx)
 
     merged = {f"{x['date']} {x['time']}": x for x in today_1m}
     for x in _live_1m_today:
@@ -806,6 +815,18 @@ def refresh_current_day_chart(force=False, update_ref=False):
             merged[f"{x['date']} {x['time']}"] = x
     day_1m = sorted(merged.values(), key=lambda x: f"{x['date']} {x['time']}")
     res_bars = _resample_from_0915(day_1m, tf_min)
+    chart_d = today_s
+
+    if not res_bars and tok and idx_key:
+        hist_1m = fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=7, token=tok)
+        if hist_1m:
+            last_day = hist_1m[-1]["date"]
+            last_day_1m = [x for x in hist_1m if x["date"] == last_day]
+            res_bars = _resample_from_0915(last_day_1m, tf_min)
+            chart_d = last_day
+            if float(st.get("index_ltp") or 0.0) <= 0 and last_day_1m:
+                st["index_ltp"] = round(float(last_day_1m[-1]["close"]), 2)
+
     if res_bars:
         first_close = round(float(res_bars[0]["close"]), 2)
         st["first_candle_close"] = first_close
@@ -815,11 +836,11 @@ def refresh_current_day_chart(force=False, update_ref=False):
         exp_lbl = format_expiry_label(cfg.get("active_expiry") or st.get("active_expiry"))
         buf_pts = abs(float(cfg.get("flip_buffer_pts") or 0.0))
         prev_c_disp = float(cfg.get("prev_close") or st.get("prev_day_close") or 0.0)
-        st["chart_date"] = today_s
+        st["chart_date"] = chart_d
         st["active_session_date"] = today_s
         st["chart_candles"] = res_bars
         st["chart_signals"] = _compute_signals(res_bars, active_ref, buf_pts)
-        st["key_basis_note"] = f"Session {today_s} | {tf_min}m 1st Close {first_close:.2f} | Ref {active_ref:.2f} | Prev Close {prev_c_disp:.2f} | Strike {st.get('fixed_strike', 0)} | Expiry {exp_lbl}"
+        st["key_basis_note"] = f"Chart {chart_d} | {tf_min}m 1st Close {first_close:.2f} | Ref {active_ref:.2f} | Prev {prev_c_disp:.2f} | Strike {st.get('fixed_strike', 0)} | Exp {exp_lbl}"
 
 
 def compute_trail_sl(entry_px, peak_px, cur_sl_px, init_sl_pts, step_pts):
@@ -903,7 +924,7 @@ def step_engine_if_due():
                 add_log("09:15 Market Open -> Auto-Engaging Armed Bot")
             if float(cfg.get("prev_close") or 0.0) > 0:
                 st["fixed_strike"] = get_rounded_strike(cfg.get("prev_close"), cfg.get("index"))
-            if st.get("running") or mkt_open:
+            if st.get("running") or mkt_open or not st.get("chart_candles"):
                 refresh_current_day_chart(force=False, update_ref=not cfg.get("manual_locked"))
 
             cur_min = now_dt.hour * 60 + now_dt.minute
@@ -1194,7 +1215,7 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, par
     realized_day = peak_day_pnl = 0.0
     day_trail_floor = None
     t_list, sigs = [], []
-    reason = "Intraday Exit Time" if real_opt else "Expired Contract Not in Active CSV"
+    reason = "Intraday Exit Time" if real_opt else "Spot Ref Proxy (No Active Opt)"
     locked = False
 
     def _leg_book(s_v):
@@ -1383,7 +1404,10 @@ def api_verify_token():
 def api_resolve_keys():
     b = request.get_json(force=True) or {}
     idx = norm_idx(b.get("index") or cfg["index"])
-    pc = float(b.get("prev_close") or cfg["prev_close"] or st.get("prev_day_close") or 0.0)
+    pc = float(b.get("prev_close") or cfg["prev_close"] or st.get("prev_day_close") or st.get("index_ltp") or 0.0)
+    if pc <= 0 and (cfg.get("upstox_access_token") or "").strip():
+        refresh_current_day_chart(force=True, update_ref=not cfg.get("manual_locked"))
+        pc = float(cfg.get("prev_close") or st.get("prev_day_close") or st.get("index_ltp") or 0.0)
     if pc > 0 and float(cfg.get("prev_close") or 0.0) <= 0:
         cfg["prev_close"] = round(pc, 2)
     strike = get_rounded_strike(pc, idx)
@@ -1411,7 +1435,7 @@ def api_cfg():
         cfg["credentials_locked"] = bool(b["credentials_locked"])
     cfg["manual_locked"] = bool(b.get("manual_locked", False))
     cfg["index"] = norm_idx(cfg["index"])
-    cfg["timeframe_min"] = max(1, min(int(cfg.get("timeframe_min") or 1), 240))
+    cfg["timeframe_min"] = max(1, min(int(cfg.get("timeframe_min") or 5), 240))
     cfg["lots"] = max(1, int(cfg.get("lots") or 1))
     cfg["lot_size"] = get_lot_size(cfg["index"])
     cfg["prev_close"] = round(float(cfg.get("prev_close") or 0.0), 2)
@@ -1425,6 +1449,7 @@ def api_cfg():
     cfg["flip_buffer_pts"] = round(abs(float(cfg.get("flip_buffer_pts") or 0.0)), 2)
     cfg["max_flips_per_day"] = max(0, min(int(cfg.get("max_flips_per_day") or 0), 50))
     st["fixed_strike"] = get_rounded_strike(cfg["prev_close"], cfg["index"])
+    refresh_current_day_chart(force=True, update_ref=not cfg["manual_locked"])
     persist_daily_session()
     save_runtime_snapshot()
     return jsonify({"status": "ok", "config": cfg, "lot_size": cfg["lot_size"], "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"], "strike": st["fixed_strike"], "expiry": cfg.get("active_expiry", ""), "broker_margin": st.get("broker_margin"), "token_status": st["token_status"]})
@@ -1512,7 +1537,7 @@ def api_bt():
         flip_buf = round(abs(float(b.get("flip_buffer_pts") if b.get("flip_buffer_pts") is not None else cfg.get("flip_buffer_pts") or 0.0)), 2)
         max_flips = max(1, int(b.get("max_flips_per_day") if b.get("max_flips_per_day") is not None else cfg.get("max_flips_per_day") or 4))
         use_1st = bool(b.get("use_day_first_candle_ref", True))
-        fallback_pc = float(b.get("prev_close") or cfg.get("prev_close") or 25698.05)
+        fallback_pc = float(b.get("prev_close") or cfg.get("prev_close") or st.get("prev_day_close") or 25698.05)
         tok = (cfg.get("upstox_access_token") or os.environ.get("UPSTOX_ACCESS_TOKEN") or "").strip()
         idx_key = UPSTOX_IDX_KEYS.get(idx, "")
         if not tok or not idx_key:
@@ -1552,9 +1577,10 @@ def api_bt():
             except Exception:
                 day_meta[ds] = (strike_v, "", pc_for_day, "", "")
         opt_map = {}
+        opt_fetch_days = min(days, 25)
         if opt_keys:
-            with ThreadPoolExecutor(max_workers=min(5, len(opt_keys))) as pool:
-                futs = {pool.submit(fetch_upstox_historical, k, "minutes", "1", min(days, 60), tok): k for k in opt_keys}
+            with ThreadPoolExecutor(max_workers=min(6, len(opt_keys))) as pool:
+                futs = {pool.submit(fetch_upstox_historical, k, "minutes", "1", opt_fetch_days, tok): k for k in list(opt_keys)[:24]}
                 for fut in as_completed(futs):
                     opt_map[futs[fut]] = fut.result()
         bt_params = {"idx": idx, "tf_min": tf_min, "qty": qty, "exch_code": exch_code, "tgt": tgt, "ml": ml, "init_sl_pts": init_sl_pts, "trail_step_pts": trail_step_pts, "trail_active_after": trail_active_after, "trail_profit_step": trail_profit_step, "flip_buffer_pts": flip_buf, "max_flips_per_day": max_flips, "use_1st": use_1st, "manual_ref": b.get("ref_line") or cfg.get("ref_line"), "deduct_charges": deduct_charges}
