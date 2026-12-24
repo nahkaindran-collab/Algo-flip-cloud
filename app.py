@@ -18,6 +18,9 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "flipcore_journal.db")
 BACKUP_JSON_PATH = os.path.join(BASE_DIR, "flipcore_runtime_backup.json")
 
+DEFAULT_KEEPALIVE_URL = "https://smart-trade-exec-5.onrender.com"
+DEFAULT_KEEPALIVE_INTERVAL_SEC = 300
+
 LOT_SIZES = {"NIFTY": 65, "BANKNIFTY": 30, "SENSEX": 20}
 STRIKE_STEPS = {"NIFTY": 50, "BANKNIFTY": 100, "SENSEX": 100}
 UPSTOX_IDX_KEYS = {
@@ -46,12 +49,14 @@ cfg = {
     "trail_active_after": 0.0,
     "trail_profit_step": 0.0,
     "flip_buffer_pts": 0.0,
-    "max_flips_per_day": 0,
+    "max_flips_per_day": 3,
     "arm_time": "05:00",
     "open_time": "09:15",
     "close_time": "15:25",
     "manual_locked": False,
     "credentials_locked": True,
+    "keepalive_enabled": True,
+    "keepalive_interval_sec": DEFAULT_KEEPALIVE_INTERVAL_SEC,
     "upstox_api_key": os.environ.get("UPSTOX_API_KEY", ""),
     "upstox_api_secret": os.environ.get("UPSTOX_API_SECRET", ""),
     "upstox_redirect_uri": os.environ.get("UPSTOX_REDIRECT_URI", "https://127.0.0.1/callback"),
@@ -246,6 +251,10 @@ def load_runtime_snapshot():
                     if k in ("upstox_api_key", "upstox_api_secret", "upstox_access_token") and not str(v or "").strip() and str(cfg.get(k) or "").strip():
                         continue
                     cfg[k] = v
+            cfg["keepalive_enabled"] = True
+            cfg["keepalive_interval_sec"] = DEFAULT_KEEPALIVE_INTERVAL_SEC
+            if not str(cfg.get("upstox_access_token") or "").strip() and os.environ.get("UPSTOX_ACCESS_TOKEN"):
+                cfg["upstox_access_token"] = os.environ.get("UPSTOX_ACCESS_TOKEN", "").strip()
             if isinstance(saved_st, dict):
                 if saved_st.get("active_session_date") == today_s or saved_st.get("armed_date") == today_s:
                     st.update(saved_st)
@@ -452,10 +461,10 @@ def validate_upstox_token(token):
         st["token_status"] = "EMPTY"
         st["token_user"] = ""
         st["broker_margin"] = 0.0
-        return {"valid": False, "status": "EMPTY", "message": "Token empty"}
+        return {"valid": False, "status": "EMPTY", "message": "Access token is empty"}
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     try:
-        r = _http_session.get("https://api.upstox.com/v2/user/profile", headers=headers, timeout=5)
+        r = _http_session.get("https://api.upstox.com/v2/user/profile", headers=headers, timeout=7)
         if r.status_code == 200:
             data = (r.json() or {}).get("data") or {}
             uname = data.get("user_name") or data.get("user_id") or "Verified"
@@ -465,20 +474,25 @@ def validate_upstox_token(token):
             save_runtime_snapshot()
             add_log(f"Token Verified: {uname} | Capital: Rs.{float(m_val or 0.0):,.2f}")
             return {"valid": True, "status": "VALID", "user": uname, "broker_margin": m_val}
-        q = _http_session.get("https://api.upstox.com/v2/market-quote/ltp", params={"instrument_key": "NSE_INDEX|Nifty 50"}, headers=headers, timeout=5)
+        q = _http_session.get("https://api.upstox.com/v2/market-quote/ltp", params={"instrument_key": "NSE_INDEX|Nifty 50"}, headers=headers, timeout=7)
         if q.status_code == 200:
             st["token_status"] = "VALID"
             st["token_user"] = "Analytics"
             m_val = fetch_broker_margin(tok, force=True)
             save_runtime_snapshot()
             return {"valid": True, "status": "VALID", "user": "Analytics", "broker_margin": m_val}
+        err_body = ""
+        try:
+            err_body = (r.json() or {}).get("message") or ""
+        except Exception:
+            pass
         st["token_status"] = "INVALID"
         save_runtime_snapshot()
-        return {"valid": False, "status": "INVALID", "message": f"HTTP {q.status_code}"}
+        return {"valid": False, "status": "INVALID", "message": err_body or f"Upstox rejected token (HTTP {r.status_code}). Generate a fresh token."}
     except Exception as e:
         st["token_status"] = "INVALID"
         save_runtime_snapshot()
-        return {"valid": False, "status": "INVALID", "message": str(e)}
+        return {"valid": False, "status": "INVALID", "message": f"Network/Verify error: {e}"}
 
 
 def fetch_upstox_ltp_map(keys_list, token=""):
@@ -881,9 +895,10 @@ def step_engine_if_due():
     global _last_zero_flips_warn_ts
     with _state_lock:
         try:
-            mkt_open, mkt_code = is_market_open()
+            now_dt = ist_now()
+            mkt_open, mkt_code = is_market_open(now_dt)
             st["market_status"] = mkt_code
-            today_s = ist_now().strftime("%Y-%m-%d")
+            today_s = now_dt.strftime("%Y-%m-%d")
             if st.get("active_session_date") and st.get("active_session_date") != today_s:
                 st["active_session_date"] = today_s
                 st["stopped_for_day"] = False
@@ -911,6 +926,34 @@ def step_engine_if_due():
             if float(cfg.get("prev_close") or 0.0) > 0:
                 st["fixed_strike"] = get_rounded_strike(cfg.get("prev_close"), cfg.get("index"))
             refresh_current_day_chart(force=False, update_ref=not cfg.get("manual_locked"))
+
+            cur_min = now_dt.hour * 60 + now_dt.minute
+            close_min = hhmm_to_min(cfg.get("close_time", "15:25"), 925)
+            if cur_min > close_min and (st.get("running") or st.get("position") in ("CE", "PE")):
+                qty = max(1, int(cfg.get("lots") or 1)) * get_lot_size(cfg.get("index"))
+                exp_s = cfg.get("active_expiry") or st.get("active_expiry") or ""
+                is_live_mode = (cfg.get("mode") or "PAPER").upper() == "LIVE"
+                if st.get("position") in ("CE", "PE"):
+                    ex_side = st["position"]
+                    ex_contract = st.get("active_contract") or format_contract_name(cfg["index"], exp_s, st["fixed_strike"], ex_side)
+                    ex_entry = round(float(st["entry_price"]), 2)
+                    ex_px = round(float(st.get("current_option_ltp") or ex_entry), 2)
+                    ok_sell, _ = place_upstox_order(ex_side, "SELL", qty, f"{today_s}:{cfg['index']}:EOD_SELL:{ex_side}")
+                    if not is_live_mode or ok_sell:
+                        leg_pnl = round((ex_px - ex_entry) * qty, 2)
+                        record_today_event("EOD_EXIT", ex_contract, ex_entry, ex_px, leg_pnl, "Auto Market Close Exit")
+                        st["realized_pnl"] = round(float(st["realized_pnl"]) + leg_pnl, 2)
+                        st["unrealized_pnl"] = 0.0
+                        st["total_pnl"] = st["realized_pnl"]
+                        st["position"] = None
+                        st["active_contract"] = ""
+                st["running"] = False
+                st["armed"] = False
+                st["stopped_for_day"] = True
+                st["stop_reason"] = "AUTO_EXIT_EOD"
+                persist_daily_session()
+                return
+
             if st["stopped_for_day"]:
                 st["running"] = False
                 persist_daily_session()
@@ -1018,7 +1061,7 @@ def step_engine_if_due():
                 _last_zero_flips_warn_ts = time.time()
                 add_log("Warning: Max Flips/Day is 0 -> Auto entries disabled")
             eval_price = live_spot if live_spot is not None else latest_bar_close
-            eval_id = latest_bar_id or f"{today_s} {ist_now().strftime('%H:%M')}"
+            eval_id = latest_bar_id or f"{today_s} {now_dt.strftime('%H:%M')}"
             if ref > 0 and max_flips > 0 and eval_price is not None and eval_id != st.get("last_evaluated_bar"):
                 if int(st.get("flips_today") or 0) < max_flips:
                     if float(eval_price) > (ref + buf_pts) and int(st.get("active_side") or 0) != 1:
@@ -1036,14 +1079,17 @@ def step_engine_if_due():
 
 def _maybe_keepalive():
     global _last_keepalive_ts
-    url = (os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("APP_URL") or "").strip()
-    if not url:
+    if not bool(cfg.get("keepalive_enabled", True)):
         return
-    if (time.time() - _last_keepalive_ts) < 600:
+    base_url = (os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("APP_URL") or DEFAULT_KEEPALIVE_URL).strip()
+    if not base_url:
+        return
+    interval = max(60, int(cfg.get("keepalive_interval_sec") or DEFAULT_KEEPALIVE_INTERVAL_SEC))
+    if (time.time() - _last_keepalive_ts) < interval:
         return
     _last_keepalive_ts = time.time()
     try:
-        _http_session.get(url.rstrip("/") + "/api/status", timeout=8)
+        _http_session.get(base_url.rstrip("/") + "/api/health", timeout=8)
     except Exception:
         pass
 
@@ -1260,6 +1306,11 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, par
     return {"date": ds, "strike_used": strike_v, "expiry_used": exp_s, "expiry_label": format_expiry_label(exp_s), "ref_used": ref_d, "pnl": round(realized_day, 2) if real_opt else 0.0, "trades": len(t_list), "trade_details": t_list, "candles": cs, "signals": sigs, "exit_reason": reason}
 
 
+@app.route("/api/health")
+def api_health():
+    return jsonify({"ok": True, "ts": ist_now().strftime("%Y-%m-%d %H:%M:%S"), "running": st.get("running"), "armed": st.get("armed"), "market_status": st.get("market_status"), "keepalive_interval_sec": DEFAULT_KEEPALIVE_INTERVAL_SEC})
+
+
 @app.route("/api/backtest", methods=["POST"])
 def api_bt():
     try:
@@ -1473,13 +1524,18 @@ def api_upstox_exchange_code():
 @app.route("/api/verify-token", methods=["POST"])
 def api_verify_token():
     b = request.get_json(force=True) or {}
+    was_unlocked = not bool(cfg.get("credentials_locked", True))
     _update_credentials_if_unlocked(b)
-    tok = (cfg.get("upstox_access_token") or "").strip()
+    tok = str(b.get("upstox_access_token") or cfg.get("upstox_access_token") or "").strip()
+    if was_unlocked and tok:
+        cfg["upstox_access_token"] = tok
     _hist_cache.clear()
     res = validate_upstox_token(tok)
     if res.get("valid"):
         cfg["credentials_locked"] = True
         refresh_current_day_chart(force=True, update_ref=False)
+        save_runtime_snapshot()
+    elif was_unlocked:
         save_runtime_snapshot()
     res.update({
         "credentials_locked": bool(cfg.get("credentials_locked", True)),
@@ -1524,6 +1580,8 @@ def api_cfg():
     _update_credentials_if_unlocked(b)
     if "credentials_locked" in b:
         cfg["credentials_locked"] = bool(b["credentials_locked"])
+    cfg["keepalive_enabled"] = True
+    cfg["keepalive_interval_sec"] = DEFAULT_KEEPALIVE_INTERVAL_SEC
     cfg["manual_locked"] = bool(b.get("manual_locked", False))
     cfg["index"] = norm_idx(cfg["index"])
     cfg["timeframe_min"] = max(1, min(int(cfg.get("timeframe_min") or 1), 240))
@@ -1559,6 +1617,8 @@ def api_ctrl(cmd):
             if mkt_code == "WEEKEND_CLOSED":
                 return jsonify({"status": "market_closed", "running": False, "state": st, "config": cfg})
             cfg["credentials_locked"] = True
+            cfg["keepalive_enabled"] = True
+            cfg["keepalive_interval_sec"] = DEFAULT_KEEPALIVE_INTERVAL_SEC
             st["active_session_date"] = today_s
             st["armed_date"] = today_s
             st["armed"] = True
@@ -1569,7 +1629,7 @@ def api_ctrl(cmd):
             if float(cfg.get("prev_close") or 0.0) > 0:
                 st["fixed_strike"] = get_rounded_strike(cfg.get("prev_close"), cfg.get("index"))
             _ensure_option_keys_ready(cfg.get("index"), int(st.get("fixed_strike") or 0))
-            add_log(f"Armed Once for {today_s} (Mode={cfg.get('mode')}, MaxFlips={cfg.get('max_flips_per_day')}, Auto @ {cfg.get('open_time')})")
+            add_log(f"Armed Once for {today_s} | KeepAlive=300s (Mode={cfg.get('mode')}, MaxFlips={cfg.get('max_flips_per_day')}, Auto @ {cfg.get('open_time')})")
             step_engine_if_due()
             persist_daily_session()
             save_runtime_snapshot()
