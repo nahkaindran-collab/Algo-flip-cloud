@@ -109,6 +109,8 @@ _hist_cache = {}
 _live_1m_today = []
 _last_margin_ts = 0.0
 _last_chart_sync_ts = 0.0
+_last_keepalive_ts = 0.0
+_last_zero_flips_warn_ts = 0.0
 _http_session = requests.Session()
 _state_lock = threading.RLock()
 _bg_started = False
@@ -797,7 +799,6 @@ def refresh_current_day_chart(force=False, update_ref=False):
             st["index_ltp"] = round(float(ltp_m[idx_key]), 2)
             _record_live_1m_tick(today_s, float(ltp_m[idx_key]))
         today_1m = fetch_today_intraday_1m(idx_key, tok)
-        # Fetch previous day close from daily candles if missing
         if float(cfg.get("prev_close") or 0.0) <= 0 or float(st.get("prev_day_close") or 0.0) <= 0:
             d_cs = [c for c in fetch_upstox_historical(idx_key, unit="days", days=10, token=tok) if c["date"] < today_s]
             if d_cs:
@@ -816,7 +817,6 @@ def refresh_current_day_chart(force=False, update_ref=False):
     if res_bars:
         first_close = round(float(res_bars[0]["close"]), 2)
         st["first_candle_close"] = first_close
-        # Reference line = first candle close of selected timeframe (unless manually locked with non-zero ref_line)
         if update_ref or (not cfg.get("manual_locked")) or float(cfg.get("ref_line") or 0.0) <= 0:
             cfg["ref_line"] = first_close
         active_ref = float(cfg.get("ref_line") or first_close)
@@ -862,7 +862,23 @@ def _update_trailing_profit(cur_tot_pnl):
     return st.get("trail_pnl_floor")
 
 
+def _ensure_option_keys_ready(idx_now, fixed_st):
+    if fixed_st <= 0:
+        return
+    ce_k = (cfg.get("ce_instrument_key") or "").strip()
+    pe_k = (cfg.get("pe_instrument_key") or "").strip()
+    if ce_k and pe_k and (cfg.get("active_expiry") or st.get("active_expiry")):
+        return
+    try:
+        res = resolve_option_keys(idx_now, fixed_st, ref_date=ist_now().date(), apply_to_cfg=True, strict_date=False)
+        if res.get("ok"):
+            add_log(f"Auto-resolved {idx_now} {fixed_st} keys (Exp: {res.get('expiry')})")
+    except Exception:
+        pass
+
+
 def step_engine_if_due():
+    global _last_zero_flips_warn_ts
     with _state_lock:
         try:
             mkt_open, mkt_code = is_market_open()
@@ -907,9 +923,10 @@ def step_engine_if_due():
             tok = (cfg.get("upstox_access_token") or "").strip()
             idx_now = norm_idx(cfg["index"])
             idx_key = UPSTOX_IDX_KEYS.get(idx_now, "")
+            fixed_st = int(st["fixed_strike"] or 0)
+            _ensure_option_keys_ready(idx_now, fixed_st)
             ce_k = (cfg.get("ce_instrument_key") or "").strip()
             pe_k = (cfg.get("pe_instrument_key") or "").strip()
-            fixed_st = int(st["fixed_strike"] or 0)
             exp_s = cfg.get("active_expiry") or st.get("active_expiry") or ""
             max_flips = max(0, int(cfg.get("max_flips_per_day") or 0))
             is_live_mode = (cfg.get("mode") or "PAPER").upper() == "LIVE"
@@ -997,25 +1014,45 @@ def step_engine_if_due():
                 return
             ref = float(cfg.get("ref_line") or 0.0)
             buf_pts = abs(float(cfg.get("flip_buffer_pts") or 0.0))
-            eval_price = latest_bar_close if latest_bar_close is not None else live_spot
-            if ref > 0 and max_flips > 0 and eval_price is not None and latest_bar_id and latest_bar_id != st.get("last_evaluated_bar"):
-                st["last_evaluated_bar"] = latest_bar_id
+            if max_flips <= 0 and (time.time() - _last_zero_flips_warn_ts) > 300:
+                _last_zero_flips_warn_ts = time.time()
+                add_log("Warning: Max Flips/Day is 0 -> Auto entries disabled")
+            eval_price = live_spot if live_spot is not None else latest_bar_close
+            eval_id = latest_bar_id or f"{today_s} {ist_now().strftime('%H:%M')}"
+            if ref > 0 and max_flips > 0 and eval_price is not None and eval_id != st.get("last_evaluated_bar"):
                 if int(st.get("flips_today") or 0) < max_flips:
                     if float(eval_price) > (ref + buf_pts) and int(st.get("active_side") or 0) != 1:
                         st["pending_side"] = "CE"
-                        st["pending_bar_id"] = latest_bar_id
+                        st["pending_bar_id"] = eval_id
+                        st["last_evaluated_bar"] = eval_id
                     elif float(eval_price) < (ref - buf_pts) and int(st.get("active_side") or 0) != -1:
                         st["pending_side"] = "PE"
-                        st["pending_bar_id"] = latest_bar_id
+                        st["pending_bar_id"] = eval_id
+                        st["last_evaluated_bar"] = eval_id
             persist_daily_session()
         except Exception as e:
             add_log(f"Engine catch: {e}")
+
+
+def _maybe_keepalive():
+    global _last_keepalive_ts
+    url = (os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("APP_URL") or "").strip()
+    if not url:
+        return
+    if (time.time() - _last_keepalive_ts) < 600:
+        return
+    _last_keepalive_ts = time.time()
+    try:
+        _http_session.get(url.rstrip("/") + "/api/status", timeout=8)
+    except Exception:
+        pass
 
 
 def _background_loop():
     while True:
         try:
             step_engine_if_due()
+            _maybe_keepalive()
         except Exception:
             pass
         time.sleep(3.0)
@@ -1503,6 +1540,7 @@ def api_cfg():
     cfg["flip_buffer_pts"] = round(abs(float(cfg.get("flip_buffer_pts") or 0.0)), 2)
     cfg["max_flips_per_day"] = max(0, min(int(cfg.get("max_flips_per_day") or 0), 50))
     st["fixed_strike"] = get_rounded_strike(cfg["prev_close"], cfg["index"])
+    _ensure_option_keys_ready(cfg["index"], st["fixed_strike"])
     refresh_current_day_chart(force=True, update_ref=(cfg["ref_line"] <= 0))
     persist_daily_session()
     save_runtime_snapshot()
@@ -1528,7 +1566,10 @@ def api_ctrl(cmd):
             st["stop_reason"] = ""
             st["running"] = bool(mkt_open)
             st["last_tick_ts"] = 0.0
-            add_log(f"Armed Once for {today_s} (Mode={cfg.get('mode')}, Auto @ {cfg.get('open_time')})")
+            if float(cfg.get("prev_close") or 0.0) > 0:
+                st["fixed_strike"] = get_rounded_strike(cfg.get("prev_close"), cfg.get("index"))
+            _ensure_option_keys_ready(cfg.get("index"), int(st.get("fixed_strike") or 0))
+            add_log(f"Armed Once for {today_s} (Mode={cfg.get('mode')}, MaxFlips={cfg.get('max_flips_per_day')}, Auto @ {cfg.get('open_time')})")
             step_engine_if_due()
             persist_daily_session()
             save_runtime_snapshot()
