@@ -18,9 +18,6 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "flipcore_journal.db")
 BACKUP_JSON_PATH = os.path.join(BASE_DIR, "flipcore_runtime_backup.json")
 
-DEFAULT_KEEPALIVE_URL = "https://smart-trade-exec-5.onrender.com"
-DEFAULT_KEEPALIVE_INTERVAL_SEC = 300
-
 LOT_SIZES = {"NIFTY": 65, "BANKNIFTY": 30, "SENSEX": 20}
 STRIKE_STEPS = {"NIFTY": 50, "BANKNIFTY": 100, "SENSEX": 100}
 UPSTOX_IDX_KEYS = {
@@ -54,9 +51,7 @@ cfg = {
     "open_time": "09:15",
     "close_time": "15:25",
     "manual_locked": False,
-    "credentials_locked": True,
-    "keepalive_enabled": True,
-    "keepalive_interval_sec": DEFAULT_KEEPALIVE_INTERVAL_SEC,
+    "credentials_locked": False,
     "upstox_api_key": os.environ.get("UPSTOX_API_KEY", ""),
     "upstox_api_secret": os.environ.get("UPSTOX_API_SECRET", ""),
     "upstox_redirect_uri": os.environ.get("UPSTOX_REDIRECT_URI", "https://127.0.0.1/callback"),
@@ -98,6 +93,7 @@ st = {
     "data_source": "READY",
     "token_status": "UNVERIFIED",
     "token_user": "",
+    "last_verify_msg": "",
     "last_tick_ts": 0.0,
     "pending_side": None,
     "pending_bar_id": "",
@@ -207,6 +203,7 @@ def save_runtime_snapshot():
                 "first_candle_close": st.get("first_candle_close") or 0.0,
                 "active_expiry": st.get("active_expiry") or "", "broker_margin": st.get("broker_margin") or 0.0,
                 "token_status": st.get("token_status") or "UNVERIFIED", "token_user": st.get("token_user") or "",
+                "last_verify_msg": st.get("last_verify_msg") or "",
                 "position": st.get("position"), "active_side": st.get("active_side") or 0,
                 "flips_today": st.get("flips_today") or 0, "active_contract": st.get("active_contract") or "",
                 "entry_price": st.get("entry_price") or 0.0, "peak_price": st.get("peak_price") or 0.0,
@@ -251,10 +248,10 @@ def load_runtime_snapshot():
                     if k in ("upstox_api_key", "upstox_api_secret", "upstox_access_token") and not str(v or "").strip() and str(cfg.get(k) or "").strip():
                         continue
                     cfg[k] = v
-            cfg["keepalive_enabled"] = True
-            cfg["keepalive_interval_sec"] = DEFAULT_KEEPALIVE_INTERVAL_SEC
-            if not str(cfg.get("upstox_access_token") or "").strip() and os.environ.get("UPSTOX_ACCESS_TOKEN"):
-                cfg["upstox_access_token"] = os.environ.get("UPSTOX_ACCESS_TOKEN", "").strip()
+            for ek, ck in (("UPSTOX_API_KEY", "upstox_api_key"), ("UPSTOX_API_SECRET", "upstox_api_secret"), ("UPSTOX_ACCESS_TOKEN", "upstox_access_token")):
+                ev = (os.environ.get(ek) or "").strip()
+                if ev and not str(cfg.get(ck) or "").strip():
+                    cfg[ck] = ev
             if isinstance(saved_st, dict):
                 if saved_st.get("active_session_date") == today_s or saved_st.get("armed_date") == today_s:
                     st.update(saved_st)
@@ -262,6 +259,7 @@ def load_runtime_snapshot():
                     st["logs"] = saved_st.get("logs") or []
                     st["token_status"] = saved_st.get("token_status") or "UNVERIFIED"
                     st["token_user"] = saved_st.get("token_user") or ""
+                    st["last_verify_msg"] = saved_st.get("last_verify_msg") or ""
                     st["broker_margin"] = saved_st.get("broker_margin") or 0.0
                     if saved_st.get("armed") or saved_st.get("running"):
                         st["armed"] = True
@@ -270,9 +268,7 @@ def load_runtime_snapshot():
             pass
 
 
-def _update_credentials_if_unlocked(payload):
-    if bool(cfg.get("credentials_locked", True)):
-        return False
+def _update_credentials(payload):
     changed = False
     for ck in ("upstox_api_key", "upstox_api_secret", "upstox_access_token", "upstox_redirect_uri"):
         if ck in payload:
@@ -458,10 +454,12 @@ def fetch_broker_margin(token=None, force=False):
 def validate_upstox_token(token):
     tok = (token or "").strip()
     if not tok:
+        msg = "Access token is empty. Paste a token or exchange auth code."
         st["token_status"] = "EMPTY"
         st["token_user"] = ""
         st["broker_margin"] = 0.0
-        return {"valid": False, "status": "EMPTY", "message": "Access token is empty"}
+        st["last_verify_msg"] = msg
+        return {"valid": False, "status": "EMPTY", "message": msg}
     headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json"}
     try:
         r = _http_session.get("https://api.upstox.com/v2/user/profile", headers=headers, timeout=7)
@@ -471,28 +469,38 @@ def validate_upstox_token(token):
             st["token_status"] = "VALID"
             st["token_user"] = str(uname)
             m_val = fetch_broker_margin(tok, force=True)
+            msg = f"VALID ({uname}) | Capital: Rs.{float(m_val or 0.0):,.2f}"
+            st["last_verify_msg"] = msg
             save_runtime_snapshot()
             add_log(f"Token Verified: {uname} | Capital: Rs.{float(m_val or 0.0):,.2f}")
-            return {"valid": True, "status": "VALID", "user": uname, "broker_margin": m_val}
+            return {"valid": True, "status": "VALID", "user": uname, "broker_margin": m_val, "message": msg}
         q = _http_session.get("https://api.upstox.com/v2/market-quote/ltp", params={"instrument_key": "NSE_INDEX|Nifty 50"}, headers=headers, timeout=7)
         if q.status_code == 200:
             st["token_status"] = "VALID"
             st["token_user"] = "Analytics"
             m_val = fetch_broker_margin(tok, force=True)
+            msg = f"VALID (Analytics) | Capital: Rs.{float(m_val or 0.0):,.2f}"
+            st["last_verify_msg"] = msg
             save_runtime_snapshot()
-            return {"valid": True, "status": "VALID", "user": "Analytics", "broker_margin": m_val}
+            return {"valid": True, "status": "VALID", "user": "Analytics", "broker_margin": m_val, "message": msg}
         err_body = ""
         try:
             err_body = (r.json() or {}).get("message") or ""
         except Exception:
             pass
+        msg = err_body or f"INVALID token (HTTP {r.status_code}). Generate a fresh Upstox token."
         st["token_status"] = "INVALID"
+        st["last_verify_msg"] = msg
         save_runtime_snapshot()
-        return {"valid": False, "status": "INVALID", "message": err_body or f"Upstox rejected token (HTTP {r.status_code}). Generate a fresh token."}
+        add_log(f"Token Verify Failed: {msg}")
+        return {"valid": False, "status": "INVALID", "message": msg}
     except Exception as e:
+        msg = f"INVALID: Network/Verify error ({e})"
         st["token_status"] = "INVALID"
+        st["last_verify_msg"] = msg
         save_runtime_snapshot()
-        return {"valid": False, "status": "INVALID", "message": f"Network/Verify error: {e}"}
+        add_log(f"Token Verify Error: {e}")
+        return {"valid": False, "status": "INVALID", "message": msg}
 
 
 def fetch_upstox_ltp_map(keys_list, token=""):
@@ -1079,17 +1087,14 @@ def step_engine_if_due():
 
 def _maybe_keepalive():
     global _last_keepalive_ts
-    if not bool(cfg.get("keepalive_enabled", True)):
+    url = (os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("APP_URL") or "").strip()
+    if not url:
         return
-    base_url = (os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("APP_URL") or DEFAULT_KEEPALIVE_URL).strip()
-    if not base_url:
-        return
-    interval = max(60, int(cfg.get("keepalive_interval_sec") or DEFAULT_KEEPALIVE_INTERVAL_SEC))
-    if (time.time() - _last_keepalive_ts) < interval:
+    if (time.time() - _last_keepalive_ts) < 60:
         return
     _last_keepalive_ts = time.time()
     try:
-        _http_session.get(base_url.rstrip("/") + "/api/health", timeout=8)
+        _http_session.get(url.rstrip("/") + "/api/health", timeout=8)
     except Exception:
         pass
 
@@ -1308,7 +1313,16 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, par
 
 @app.route("/api/health")
 def api_health():
-    return jsonify({"ok": True, "ts": ist_now().strftime("%Y-%m-%d %H:%M:%S"), "running": st.get("running"), "armed": st.get("armed"), "market_status": st.get("market_status"), "keepalive_interval_sec": DEFAULT_KEEPALIVE_INTERVAL_SEC})
+    return jsonify({
+        "ok": True,
+        "ts": ist_now().strftime("%Y-%m-%d %H:%M:%S"),
+        "running": bool(st.get("running")),
+        "armed": bool(st.get("armed")),
+        "armed_date": st.get("armed_date") or "",
+        "stopped_for_day": bool(st.get("stopped_for_day")),
+        "market_status": st.get("market_status"),
+        "keepalive_interval_sec": 60,
+    })
 
 
 @app.route("/api/backtest", methods=["POST"])
@@ -1332,7 +1346,7 @@ def api_bt():
         max_flips = max(1, int(b.get("max_flips_per_day") if b.get("max_flips_per_day") is not None else cfg.get("max_flips_per_day") or 4))
         use_1st = bool(b.get("use_day_first_candle_ref", True))
         fallback_pc = float(b.get("prev_close") or cfg.get("prev_close") or 25698.05)
-        tok = (cfg.get("upstox_access_token") or "").strip()
+        tok = (cfg.get("upstox_access_token") or os.environ.get("UPSTOX_ACCESS_TOKEN") or "").strip()
         idx_key = UPSTOX_IDX_KEYS.get(idx, "")
         if not tok or not idx_key:
             return jsonify({"ok": False, "error": "Verify Upstox token first.", "data_source": "NO_TOKEN", "overall_pnl": 0.0, "monthly": [], "daily": []})
@@ -1477,7 +1491,7 @@ def api_status():
 @app.route("/api/credentials-lock", methods=["POST"])
 def api_credentials_lock():
     b = request.get_json(force=True) or {}
-    locked = bool(b.get("locked", True))
+    locked = bool(b.get("locked", False))
     cfg["credentials_locked"] = locked
     save_runtime_snapshot()
     add_log("Credentials manually " + ("LOCKED" if locked else "UNLOCKED"))
@@ -1487,7 +1501,7 @@ def api_credentials_lock():
 @app.route("/api/upstox/auth-url", methods=["POST"])
 def api_upstox_auth_url():
     b = request.get_json(force=True) or {}
-    _update_credentials_if_unlocked(b)
+    _update_credentials(b)
     if not cfg.get("upstox_api_key"):
         return jsonify({"ok": False, "error": "Upstox API Key required"})
     save_runtime_snapshot()
@@ -1498,25 +1512,23 @@ def api_upstox_auth_url():
 @app.route("/api/upstox/exchange-code", methods=["POST"])
 def api_upstox_exchange_code():
     b = request.get_json(force=True) or {}
-    if bool(cfg.get("credentials_locked", True)):
-        return jsonify({"ok": False, "error": "Unlock credentials first to update token."})
     code = str(b.get("code") or "").strip()
-    api_key = str(b.get("upstox_api_key") or cfg.get("upstox_api_key") or "").strip()
-    api_secret = str(b.get("upstox_api_secret") or cfg.get("upstox_api_secret") or "").strip()
+    api_key = str(b.get("upstox_api_key") or cfg.get("upstox_api_key") or os.environ.get("UPSTOX_API_KEY") or "").strip()
+    api_secret = str(b.get("upstox_api_secret") or cfg.get("upstox_api_secret") or os.environ.get("UPSTOX_API_SECRET") or "").strip()
     redirect_uri = str(b.get("upstox_redirect_uri") or cfg.get("upstox_redirect_uri") or "https://127.0.0.1/callback").strip()
     if not (code and api_key and api_secret):
         return jsonify({"ok": False, "error": "API Key, Secret & Code required"})
     try:
-        r = _http_session.post("https://api.upstox.com/v2/login/authorization/token", data={"code": code, "client_id": api_key, "client_secret": api_secret, "redirect_uri": redirect_uri, "grant_type": "authorization_code"}, headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"}, timeout=6)
+        r = _http_session.post("https://api.upstox.com/v2/login/authorization/token", data={"code": code, "client_id": api_key, "client_secret": api_secret, "redirect_uri": redirect_uri, "grant_type": "authorization_code"}, headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"}, timeout=8)
         r.raise_for_status()
         tok = str((r.json() or {}).get("access_token") or "").strip()
         if not tok:
-            return jsonify({"ok": False, "error": "No access_token"})
-        cfg.update({"upstox_api_key": api_key, "upstox_api_secret": api_secret, "upstox_redirect_uri": redirect_uri, "upstox_access_token": tok, "credentials_locked": True})
+            return jsonify({"ok": False, "error": "No access_token returned"})
+        cfg.update({"upstox_api_key": api_key, "upstox_api_secret": api_secret, "upstox_redirect_uri": redirect_uri, "upstox_access_token": tok})
         _hist_cache.clear()
         v = validate_upstox_token(tok)
         save_runtime_snapshot()
-        return jsonify({"ok": True, "access_token": tok, "token_status": v.get("status"), "user": v.get("user", ""), "credentials_locked": True, "broker_margin": st.get("broker_margin")})
+        return jsonify({"ok": True, "access_token": tok, "token_status": v.get("status"), "user": v.get("user", ""), "message": v.get("message", ""), "broker_margin": st.get("broker_margin")})
     except Exception as e:
         return jsonify({"ok": False, "error": str(e)})
 
@@ -1524,21 +1536,17 @@ def api_upstox_exchange_code():
 @app.route("/api/verify-token", methods=["POST"])
 def api_verify_token():
     b = request.get_json(force=True) or {}
-    was_unlocked = not bool(cfg.get("credentials_locked", True))
-    _update_credentials_if_unlocked(b)
-    tok = str(b.get("upstox_access_token") or cfg.get("upstox_access_token") or "").strip()
-    if was_unlocked and tok:
+    _update_credentials(b)
+    tok = str(b.get("upstox_access_token") or cfg.get("upstox_access_token") or os.environ.get("UPSTOX_ACCESS_TOKEN") or "").strip()
+    if tok:
         cfg["upstox_access_token"] = tok
     _hist_cache.clear()
     res = validate_upstox_token(tok)
     if res.get("valid"):
-        cfg["credentials_locked"] = True
         refresh_current_day_chart(force=True, update_ref=False)
-        save_runtime_snapshot()
-    elif was_unlocked:
-        save_runtime_snapshot()
+    save_runtime_snapshot()
     res.update({
-        "credentials_locked": bool(cfg.get("credentials_locked", True)),
+        "credentials_locked": bool(cfg.get("credentials_locked", False)),
         "ce_instrument_key": cfg["ce_instrument_key"],
         "pe_instrument_key": cfg["pe_instrument_key"],
         "lot_size": cfg["lot_size"],
@@ -1577,11 +1585,9 @@ def api_cfg():
     ]:
         if k in b:
             cfg[k] = b[k]
-    _update_credentials_if_unlocked(b)
+    _update_credentials(b)
     if "credentials_locked" in b:
         cfg["credentials_locked"] = bool(b["credentials_locked"])
-    cfg["keepalive_enabled"] = True
-    cfg["keepalive_interval_sec"] = DEFAULT_KEEPALIVE_INTERVAL_SEC
     cfg["manual_locked"] = bool(b.get("manual_locked", False))
     cfg["index"] = norm_idx(cfg["index"])
     cfg["timeframe_min"] = max(1, min(int(cfg.get("timeframe_min") or 1), 240))
@@ -1616,9 +1622,6 @@ def api_ctrl(cmd):
         if cmd == "start":
             if mkt_code == "WEEKEND_CLOSED":
                 return jsonify({"status": "market_closed", "running": False, "state": st, "config": cfg})
-            cfg["credentials_locked"] = True
-            cfg["keepalive_enabled"] = True
-            cfg["keepalive_interval_sec"] = DEFAULT_KEEPALIVE_INTERVAL_SEC
             st["active_session_date"] = today_s
             st["armed_date"] = today_s
             st["armed"] = True
@@ -1629,7 +1632,7 @@ def api_ctrl(cmd):
             if float(cfg.get("prev_close") or 0.0) > 0:
                 st["fixed_strike"] = get_rounded_strike(cfg.get("prev_close"), cfg.get("index"))
             _ensure_option_keys_ready(cfg.get("index"), int(st.get("fixed_strike") or 0))
-            add_log(f"Armed Once for {today_s} | KeepAlive=300s (Mode={cfg.get('mode')}, MaxFlips={cfg.get('max_flips_per_day')}, Auto @ {cfg.get('open_time')})")
+            add_log(f"Armed Once for {today_s} (Mode={cfg.get('mode')}, MaxFlips={cfg.get('max_flips_per_day')}, Auto @ {cfg.get('open_time')})")
             step_engine_if_due()
             persist_daily_session()
             save_runtime_snapshot()
