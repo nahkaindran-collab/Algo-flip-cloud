@@ -1207,4 +1207,425 @@ def _backtest_single_day(ds, day_1m_bars, strike_v, exp_s, ce_bars, pe_bars, par
         np_v = round(override_pnl if override_pnl is not None else ((gp - cp) if deduct_charges else gp), 2)
         realized_day = round(realized_day + np_v, 2)
         c_disp = format_contract_name(idx_code, exp_s, strike_v, s_v)
-        t_list.append({"contract": c_disp, "strike": c_disp, "expiry": exp_s, "side": s_v, "
+        t_list.append({"contract": c_disp, "strike": c_disp, "expiry": exp_s, "side": s_v, "entry_time": etm, "entry_price": round(float(epx), 2), "exit_time": xtm, "exit_price": round(float(xpx), 2), "trail_sl": round(float(tsl), 2), "pnl": np_v, "reason": rsn})
+
+    for i in range(start_i, len(cs)):
+        if locked or not real_opt:
+            break
+        c = cs[i]
+        tm_s, sp_c = c["time"], float(c["close"])
+        if pending is not None:
+            nxt, pending = pending, None
+            nxt_by_tm, nxt_ord = _leg_book(nxt)
+            nxt_bar = _get_leg_bar(tm_s, nxt_by_tm, nxt_ord)
+            if nxt_bar:
+                fill_px = round(float(nxt_bar[2]), 2)
+                if pos and pos != nxt:
+                    prev_by_tm, prev_ord = _leg_book(pos)
+                    prev_bar = _get_leg_bar(tm_s, prev_by_tm, prev_ord)
+                    _close_leg(pos, e_tm, ent, tm_s, round(float(prev_bar[2]), 2) if prev_bar else ent, trail_sl, f"Flip {pos} -> {nxt}")
+                    pos = None
+                flips_cnt += 1
+                pos, side_i = nxt, (1 if nxt == "CE" else -1)
+                ent = peak_px = fill_px
+                trail_sl = compute_trail_sl(ent, peak_px, 0.0, init_sl_pts, trail_step_pts)
+                e_tm = tm_s
+                sigs.append({"time": tm_s, "side": nxt, "price": round(float(c.get("open", sp_c)), 2)})
+        if pos:
+            cur_by_tm, cur_ord = _leg_book(pos)
+            cur_bar = _get_leg_bar(tm_s, cur_by_tm, cur_ord)
+            if cur_bar:
+                _, _, _, bar_hi, bar_lo, _ = cur_bar
+                peak_px = max(peak_px, bar_hi)
+                hi_pnl = round(realized_day + (bar_hi - ent) * qty, 2)
+                peak_day_pnl = max(peak_day_pnl, hi_pnl)
+                if trail_active_after > 0 and trail_profit_step > 0 and peak_day_pnl >= trail_active_after:
+                    steps_v = int((peak_day_pnl - trail_active_after) // trail_profit_step)
+                    fl = round(trail_active_after + (steps_v * trail_profit_step), 2)
+                    day_trail_floor = max(fl, day_trail_floor) if day_trail_floor is not None else fl
+                if tgt > 0 and hi_pnl >= tgt:
+                    exit_px = round(min(bar_hi, ent + (max(0.0, tgt - realized_day) / qty)), 2)
+                    _close_leg(pos, e_tm, ent, tm_s, exit_px, trail_sl, "Target Hit", override_pnl=round(tgt - realized_day, 2))
+                    pos, reason, locked = None, "Target Hit", True
+                    break
+                if day_trail_floor is not None and (realized_day + (bar_lo - ent) * qty) <= day_trail_floor:
+                    exit_px = round(max(bar_lo, ent + ((day_trail_floor - realized_day) / qty)), 2)
+                    _close_leg(pos, e_tm, ent, tm_s, exit_px, trail_sl, "Trailing Profit Hit", override_pnl=round(day_trail_floor - realized_day, 2))
+                    pos, reason, locked = None, "Trailing Profit Hit", True
+                    break
+                if ml < 0 and (realized_day + (bar_lo - ent) * qty) <= ml:
+                    exit_px = round(max(0.05, ent + ((ml - realized_day) / qty)), 2)
+                    _close_leg(pos, e_tm, ent, tm_s, exit_px, trail_sl, "Max Loss Hit", override_pnl=round(ml - realized_day, 2))
+                    pos, reason, locked = None, "Max Loss Hit", True
+                    break
+                if init_sl_pts > 0 or trail_step_pts > 0:
+                    trail_sl = compute_trail_sl(ent, peak_px, trail_sl, init_sl_pts, trail_step_pts)
+                    if trail_sl > 0 and bar_lo <= trail_sl:
+                        _close_leg(pos, e_tm, ent, tm_s, trail_sl, trail_sl, "Trail SL")
+                        pos, trail_sl, peak_px = None, 0.0, 0.0
+        if flips_cnt < max_flips:
+            if sp_c > (ref_d + buf_pts) and side_i != 1:
+                pending = "CE"
+            elif sp_c < (ref_d - buf_pts) and side_i != -1:
+                pending = "PE"
+    if not locked and pos and real_opt and cs:
+        last_c = cs[-1]
+        cur_by_tm, cur_ord = _leg_book(pos)
+        last_bar = _get_leg_bar(last_c["time"], cur_by_tm, cur_ord)
+        if last_bar:
+            _close_leg(pos, e_tm, ent, last_c["time"], round(float(last_bar[5]), 2), trail_sl, "Intraday Exit Time")
+    if not sigs:
+        sigs = _compute_signals(cs, ref_d, buf_pts)
+    return {"date": ds, "strike_used": strike_v, "expiry_used": exp_s, "expiry_label": format_expiry_label(exp_s), "ref_used": ref_d, "pnl": round(realized_day, 2) if real_opt else 0.0, "trades": len(t_list), "trade_details": t_list, "candles": cs, "signals": sigs, "exit_reason": reason}
+
+
+init_db()
+load_runtime_snapshot()
+_, _init_mkt = is_market_open()
+st["market_status"] = _init_mkt
+if not st.get("active_session_date"):
+    st["active_session_date"] = ist_now().strftime("%Y-%m-%d")
+st["chart_date"] = ist_now().strftime("%Y-%m-%d")
+db_init_trades = load_today_trades_from_db(st["active_session_date"], cfg["mode"], cfg["index"])
+if db_init_trades:
+    st["today_trades"] = db_init_trades
+start_background_worker()
+
+
+@app.route("/api/health")
+def api_health():
+    return jsonify({
+        "ok": True,
+        "ts": ist_now().strftime("%Y-%m-%d %H:%M:%S"),
+        "running": bool(st.get("running")),
+        "armed": bool(st.get("armed")),
+        "armed_date": st.get("armed_date") or "",
+        "stopped_for_day": bool(st.get("stopped_for_day")),
+        "market_status": st.get("market_status"),
+        "keepalive_interval_sec": 60,
+    })
+
+
+@app.route("/api/status")
+def api_status():
+    step_engine_if_due()
+    with _state_lock:
+        cfg["lot_size"] = get_lot_size(cfg["index"])
+        return jsonify({"config": cfg, "state": st, "lot_sizes": LOT_SIZES})
+
+
+@app.route("/api/credentials-lock", methods=["POST"])
+def api_credentials_lock():
+    b = request.get_json(force=True) or {}
+    cfg["credentials_locked"] = bool(b.get("locked", False))
+    save_runtime_snapshot()
+    return jsonify({"ok": True, "credentials_locked": cfg["credentials_locked"], "config": cfg})
+
+
+@app.route("/api/upstox/auth-url", methods=["POST"])
+def api_upstox_auth_url():
+    b = request.get_json(force=True) or {}
+    _update_credentials(b)
+    if not cfg.get("upstox_api_key"):
+        return jsonify({"ok": False, "error": "Upstox API Key required"})
+    save_runtime_snapshot()
+    url = f"https://api.upstox.com/v2/login/authorization/dialog?response_type=code&client_id={requests.utils.quote(cfg['upstox_api_key'], safe='')}&redirect_uri={requests.utils.quote(cfg['upstox_redirect_uri'], safe='')}"
+    return jsonify({"ok": True, "auth_url": url})
+
+
+@app.route("/api/upstox/exchange-code", methods=["POST"])
+def api_upstox_exchange_code():
+    b = request.get_json(force=True) or {}
+    code = str(b.get("code") or "").strip()
+    api_key = str(b.get("upstox_api_key") or cfg.get("upstox_api_key") or os.environ.get("UPSTOX_API_KEY") or "").strip()
+    api_secret = str(b.get("upstox_api_secret") or cfg.get("upstox_api_secret") or os.environ.get("UPSTOX_API_SECRET") or "").strip()
+    redirect_uri = str(b.get("upstox_redirect_uri") or cfg.get("upstox_redirect_uri") or "https://127.0.0.1/callback").strip()
+    if not (code and api_key and api_secret):
+        return jsonify({"ok": False, "error": "API Key, Secret & Code required"})
+    try:
+        r = _http_session.post("https://api.upstox.com/v2/login/authorization/token", data={"code": code, "client_id": api_key, "client_secret": api_secret, "redirect_uri": redirect_uri, "grant_type": "authorization_code"}, headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"}, timeout=6)
+        r.raise_for_status()
+        tok = str((r.json() or {}).get("access_token") or "").strip()
+        if not tok:
+            return jsonify({"ok": False, "error": "No access_token returned"})
+        cfg.update({"upstox_api_key": api_key, "upstox_api_secret": api_secret, "upstox_redirect_uri": redirect_uri, "upstox_access_token": tok})
+        _hist_cache.clear()
+        v = validate_upstox_token(tok)
+        save_runtime_snapshot()
+        return jsonify({"ok": True, "access_token": tok, "token_status": v.get("status"), "user": v.get("user", ""), "message": v.get("message", ""), "broker_margin": st.get("broker_margin")})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e)})
+
+
+@app.route("/api/verify-token", methods=["POST"])
+def api_verify_token():
+    b = request.get_json(force=True) or {}
+    _update_credentials(b)
+    tok = str(b.get("upstox_access_token") or cfg.get("upstox_access_token") or os.environ.get("UPSTOX_ACCESS_TOKEN") or "").strip()
+    if tok:
+        cfg["upstox_access_token"] = tok
+    res = dict(validate_upstox_token(tok))
+    save_runtime_snapshot()
+    res.update({
+        "credentials_locked": bool(cfg.get("credentials_locked", False)),
+        "ce_instrument_key": cfg["ce_instrument_key"],
+        "pe_instrument_key": cfg["pe_instrument_key"],
+        "lot_size": cfg["lot_size"],
+        "prev_close": cfg["prev_close"],
+        "ref_line": cfg["ref_line"],
+        "strike": st["fixed_strike"],
+        "broker_margin": st.get("broker_margin"),
+    })
+    return jsonify(res)
+
+
+@app.route("/api/resolve-keys", methods=["POST"])
+def api_resolve_keys():
+    b = request.get_json(force=True) or {}
+    idx = norm_idx(b.get("index") or cfg["index"])
+    pc = float(b.get("prev_close") or cfg["prev_close"] or st.get("prev_day_close") or 0.0)
+    if pc > 0 and float(cfg.get("prev_close") or 0.0) <= 0:
+        cfg["prev_close"] = round(pc, 2)
+    strike = get_rounded_strike(pc, idx)
+    st["fixed_strike"] = strike
+    try:
+        return jsonify(resolve_option_keys(idx, strike, ref_date=ist_now().date(), apply_to_cfg=True, strict_date=False))
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e), "lot_size": get_lot_size(idx)})
+
+
+@app.route("/api/config", methods=["POST"])
+def api_cfg():
+    b = request.get_json(force=True) or {}
+    for k in [
+        "mode", "index", "timeframe_min", "lots", "prev_close", "ref_line",
+        "target_profit", "max_loss", "init_sl_pts", "trail_step_pts",
+        "trail_active_after", "trail_profit_step", "flip_buffer_pts",
+        "max_flips_per_day", "arm_time", "open_time", "close_time",
+        "manual_locked", "ce_instrument_key", "pe_instrument_key"
+    ]:
+        if k in b:
+            cfg[k] = b[k]
+    _update_credentials(b)
+    if "credentials_locked" in b:
+        cfg["credentials_locked"] = bool(b["credentials_locked"])
+    cfg["manual_locked"] = bool(b.get("manual_locked", False))
+    cfg["index"] = norm_idx(cfg["index"])
+    cfg["timeframe_min"] = max(1, min(int(cfg.get("timeframe_min") or 1), 240))
+    cfg["lots"] = max(1, int(cfg.get("lots") or 1))
+    cfg["lot_size"] = get_lot_size(cfg["index"])
+    cfg["prev_close"] = round(float(cfg.get("prev_close") or 0.0), 2)
+    cfg["ref_line"] = round(float(cfg.get("ref_line") or 0.0), 2)
+    cfg["target_profit"] = round(abs(float(cfg.get("target_profit") or 0.0)), 2)
+    cfg["max_loss"] = round(abs(float(cfg.get("max_loss") or 0.0)), 2)
+    cfg["init_sl_pts"] = round(abs(float(cfg.get("init_sl_pts") or 0.0)), 2)
+    cfg["trail_step_pts"] = round(abs(float(cfg.get("trail_step_pts") or 0.0)), 2)
+    cfg["trail_active_after"] = round(abs(float(cfg.get("trail_active_after") or 0.0)), 2)
+    cfg["trail_profit_step"] = round(abs(float(cfg.get("trail_profit_step") or 0.0)), 2)
+    cfg["flip_buffer_pts"] = round(abs(float(cfg.get("flip_buffer_pts") or 0.0)), 2)
+    cfg["max_flips_per_day"] = max(0, min(int(cfg.get("max_flips_per_day") or 0), 50))
+    st["fixed_strike"] = get_rounded_strike(cfg["prev_close"], cfg["index"])
+    persist_daily_session()
+    save_runtime_snapshot()
+    return jsonify({"status": "ok", "config": cfg, "lot_size": cfg["lot_size"], "ce_instrument_key": cfg["ce_instrument_key"], "pe_instrument_key": cfg["pe_instrument_key"], "strike": st["fixed_strike"], "expiry": cfg.get("active_expiry", ""), "broker_margin": st.get("broker_margin"), "token_status": st["token_status"]})
+
+
+@app.route("/api/control/<cmd>", methods=["POST"])
+def api_ctrl(cmd):
+    with _state_lock:
+        mkt_open, mkt_code = is_market_open()
+        st["market_status"] = mkt_code
+        today_s = ist_now().strftime("%Y-%m-%d")
+        qty = max(1, int(cfg.get("lots") or 1)) * get_lot_size(cfg.get("index"))
+        exp_s = cfg.get("active_expiry") or st.get("active_expiry") or ""
+        if cmd == "start":
+            if mkt_code == "WEEKEND_CLOSED":
+                return jsonify({"status": "market_closed", "running": False, "state": st, "config": cfg})
+            st["active_session_date"] = today_s
+            st["armed_date"] = today_s
+            st["armed"] = True
+            st["stopped_for_day"] = False
+            st["stop_reason"] = ""
+            st["running"] = bool(mkt_open)
+            st["last_tick_ts"] = 0.0
+            if float(cfg.get("prev_close") or 0.0) > 0:
+                st["fixed_strike"] = get_rounded_strike(cfg.get("prev_close"), cfg.get("index"))
+            add_log(f"Armed Once for {today_s} (Mode={cfg.get('mode')}, TF={cfg.get('timeframe_min')}m, MaxFlips={cfg.get('max_flips_per_day')}, Auto @ {cfg.get('open_time')})")
+            persist_daily_session()
+            save_runtime_snapshot()
+        elif cmd == "stop":
+            if st["position"] in ("CE", "PE"):
+                ex_side = st["position"]
+                ex_contract = st.get("active_contract") or format_contract_name(cfg["index"], exp_s, st["fixed_strike"], ex_side)
+                ex_entry = round(float(st["entry_price"]), 2)
+                ex_px = round(float(st["current_option_ltp"] or ex_entry), 2)
+                ok_sell, _ = place_upstox_order(ex_side, "SELL", qty, f"{today_s}:{cfg['index']}:MANUAL_SELL:{ex_side}")
+                if (cfg.get("mode") or "PAPER").upper() != "LIVE" or ok_sell:
+                    leg_pnl = round((ex_px - ex_entry) * qty, 2)
+                    record_today_event("MANUAL_EXIT", ex_contract, ex_entry, ex_px, leg_pnl, "Manual Exit")
+                    st["realized_pnl"] = round(float(st["realized_pnl"]) + leg_pnl, 2)
+                    st["unrealized_pnl"] = 0.0
+                    st["total_pnl"] = st["realized_pnl"]
+                    st["position"] = None
+                    st["active_contract"] = ""
+            st["running"] = False
+            st["armed"] = False
+            st["stopped_for_day"] = True
+            st["stop_reason"] = "MANUAL_EXIT_DAY_CLOSED"
+            persist_daily_session()
+            save_runtime_snapshot()
+        elif cmd == "reset":
+            st["position"] = None
+            st["active_contract"] = ""
+            st["active_side"] = 0
+            st["flips_today"] = 0
+            st["pending_side"] = None
+            st["pending_bar_id"] = ""
+            st["last_evaluated_bar"] = ""
+            st["realized_pnl"] = st["unrealized_pnl"] = st["total_pnl"] = st["peak_pnl"] = 0.0
+            st["trail_pnl_floor"] = None
+            st["today_trades"] = []
+            st["stopped_for_day"] = False
+            st["stop_reason"] = ""
+            persist_daily_session()
+            save_runtime_snapshot()
+        return jsonify({"status": "ok", "running": st["running"], "state": st, "config": cfg})
+
+
+@app.route("/api/backtest", methods=["POST"])
+def api_bt():
+    try:
+        b = request.get_json(force=True) or {}
+        tf_min = max(1, min(int(b.get("timeframe_min") or cfg.get("timeframe_min") or 5), 240))
+        deduct_charges = bool(b.get("deduct_charges", False))
+        idx = norm_idx(b.get("index") or cfg["index"])
+        exch_code = "BSE" if idx == "SENSEX" else "NSE"
+        lots = max(1, int(b.get("lots") or cfg["lots"] or 1))
+        qty = lots * get_lot_size(idx)
+        days = max(1, min(int(b.get("days") or 20), 365))
+        tgt = round(abs(float(b.get("target_profit") if b.get("target_profit") is not None else cfg.get("target_profit") or 0.0)), 2)
+        ml = round(-abs(float(b.get("max_loss") if b.get("max_loss") is not None else cfg.get("max_loss") or 0.0)), 2)
+        init_sl_pts = round(abs(float(b.get("init_sl_pts") if b.get("init_sl_pts") is not None else cfg.get("init_sl_pts") or 0.0)), 2)
+        trail_step_pts = round(abs(float(b.get("trail_step_pts") if b.get("trail_step_pts") is not None else cfg.get("trail_step_pts") or 0.0)), 2)
+        trail_active_after = round(abs(float(b.get("trail_active_after") if b.get("trail_active_after") is not None else cfg.get("trail_active_after") or 0.0)), 2)
+        trail_profit_step = round(abs(float(b.get("trail_profit_step") if b.get("trail_profit_step") is not None else cfg.get("trail_profit_step") or 0.0)), 2)
+        flip_buf = round(abs(float(b.get("flip_buffer_pts") if b.get("flip_buffer_pts") is not None else cfg.get("flip_buffer_pts") or 0.0)), 2)
+        max_flips = max(1, int(b.get("max_flips_per_day") if b.get("max_flips_per_day") is not None else cfg.get("max_flips_per_day") or 4))
+        use_1st = bool(b.get("use_day_first_candle_ref", True))
+        fallback_pc = float(b.get("prev_close") or cfg.get("prev_close") or 25698.05)
+        tok = (cfg.get("upstox_access_token") or os.environ.get("UPSTOX_ACCESS_TOKEN") or "").strip()
+        idx_key = UPSTOX_IDX_KEYS.get(idx, "")
+        if not tok or not idx_key:
+            return jsonify({"ok": False, "error": "Verify Upstox token first.", "overall_pnl": 0.0, "monthly": [], "daily": []})
+        by_day_1m = {}
+        for c in fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=days, token=tok):
+            by_day_1m.setdefault(c["date"], []).append(c)
+        today_live = fetch_today_intraday_1m(idx_key, tok)
+        if today_live:
+            by_day_1m[today_live[0]["date"]] = today_live
+        if not by_day_1m:
+            return jsonify({"ok": False, "error": "No historical candles returned.", "overall_pnl": 0.0, "monthly": [], "daily": []})
+        daily_candles = fetch_upstox_historical(idx_key, unit="days", days=days + 15, token=tok)
+        all_sorted_days = sorted(by_day_1m.keys())
+        day_prev_closes = _compute_day_prev_closes(all_sorted_days, by_day_1m, daily_candles, fallback_pc)
+        sel_days = all_sorted_days[-days:]
+        try:
+            _load_instruments(idx)
+        except Exception:
+            pass
+        day_meta, opt_keys = {}, set()
+        for ds in sel_days:
+            pc_for_day = day_prev_closes.get(ds, fallback_pc)
+            strike_v = get_rounded_strike(pc_for_day, idx)
+            day_dt = datetime.strptime(ds, "%Y-%m-%d").date()
+            try:
+                ki = resolve_option_keys(idx, strike_v, ref_date=day_dt, apply_to_cfg=False, strict_date=True)
+                if ki.get("ok"):
+                    ce_k, pe_k = ki.get("ce_instrument_key") or "", ki.get("pe_instrument_key") or ""
+                    day_meta[ds] = (strike_v, ki.get("expiry") or "", pc_for_day, ce_k, pe_k)
+                    if ce_k:
+                        opt_keys.add(ce_k)
+                    if pe_k:
+                        opt_keys.add(pe_k)
+                else:
+                    day_meta[ds] = (strike_v, ki.get("expiry") or "", pc_for_day, "", "")
+            except Exception:
+                day_meta[ds] = (strike_v, "", pc_for_day, "", "")
+        opt_map = {}
+        if opt_keys:
+            with ThreadPoolExecutor(max_workers=min(5, len(opt_keys))) as pool:
+                futs = {pool.submit(fetch_upstox_historical, k, "minutes", "1", min(days, 60), tok): k for k in opt_keys}
+                for fut in as_completed(futs):
+                    opt_map[futs[fut]] = fut.result()
+        bt_params = {"idx": idx, "tf_min": tf_min, "qty": qty, "exch_code": exch_code, "tgt": tgt, "ml": ml, "init_sl_pts": init_sl_pts, "trail_step_pts": trail_step_pts, "trail_active_after": trail_active_after, "trail_profit_step": trail_profit_step, "flip_buffer_pts": flip_buf, "max_flips_per_day": max_flips, "use_1st": use_1st, "manual_ref": b.get("ref_line") or cfg.get("ref_line"), "deduct_charges": deduct_charges}
+        daily, monthly_d, all_trades_flat = [], {}, []
+        gross_all, w_days, l_days = 0.0, 0, 0
+        for ds in sel_days:
+            strike_v, exp_s, pc_for_day, ce_k, pe_k = day_meta[ds]
+            res_day = _backtest_single_day(ds, by_day_1m[ds], strike_v, exp_s, [x for x in opt_map.get(ce_k, []) if x["date"] == ds], [x for x in opt_map.get(pe_k, []) if x["date"] == ds], bt_params)
+            if not res_day:
+                continue
+            dpnl = res_day["pnl"]
+            gross_all = round(gross_all + dpnl, 2)
+            if dpnl > 0:
+                w_days += 1
+            elif dpnl < 0:
+                l_days += 1
+            res_day["prev_close_used"] = pc_for_day
+            res_day["cum_pnl"] = gross_all
+            daily.append(res_day)
+            all_trades_flat.extend(res_day["trade_details"])
+            mk = ds[:7]
+            m = monthly_d.setdefault(mk, {"month": mk, "pnl": 0.0, "win_days": 0, "loss_days": 0, "trades": 0})
+            m["pnl"] = round(m["pnl"] + dpnl, 2)
+            m["trades"] += res_day["trades"]
+            if dpnl > 0:
+                m["win_days"] += 1
+            elif dpnl < 0:
+                m["loss_days"] += 1
+        m_list, m_cum = [], 0.0
+        for mk in sorted(monthly_d.keys()):
+            m_cum = round(m_cum + monthly_d[mk]["pnl"], 2)
+            monthly_d[mk]["cum_pnl"] = m_cum
+            m_list.append(monthly_d[mk])
+        metrics = calc_report_metrics(daily, all_trades_flat, gross_all)
+        try:
+            with _db_conn() as conn:
+                conn.execute("INSERT INTO backtest_runs (created_at, index_name, days, timeframe_min, overall_pnl, total_trades, win_days, loss_days) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", (ist_now().strftime("%Y-%m-%d %H:%M:%S"), idx, days, tf_min, gross_all, metrics["total_trades"], w_days, l_days))
+        except Exception:
+            pass
+        return jsonify({"ok": True, "data_source": f"UPSTOX_{tf_min}M_STRICT_EXPIRY", "overall_pnl": gross_all, "sharpe_ratio": metrics["sharpe_ratio"], "expectancy": metrics["expectancy"], "max_profit": metrics["max_profit"], "max_loss_metric": metrics["max_loss"], "total_trades": metrics["total_trades"], "win_days": w_days, "loss_days": l_days, "monthly": m_list, "daily": daily})
+    except Exception as e:
+        return jsonify({"ok": False, "error": str(e), "overall_pnl": 0.0, "monthly": [], "daily": []}), 200
+
+
+@app.route("/api/paper-report")
+def api_paper_report():
+    mode_u = (request.args.get("mode") or "PAPER").upper().strip()
+    idx_q = (request.args.get("index") or "ALL").upper().strip()
+    show_all = (request.args.get("all") or "0").strip() in ("1", "true", "yes")
+    days_clamped = max(1, min(request.args.get("days", 365, type=int) or 365, 3650))
+    cutoff_s = "1970-01-01" if show_all else (ist_now().date() - timedelta(days=days_clamped)).strftime("%Y-%m-%d")
+    where_sql = "WHERE mode = ? AND session_date >= ?"
+    params = [mode_u, cutoff_s]
+    if idx_q != "ALL" and idx_q in LOT_SIZES:
+        where_sql += " AND index_name = ?"
+        params.append(idx_q)
+    with _db_conn() as conn:
+        t_rows = conn.execute(f"SELECT id, session_date, logged_at, mode, index_name, expiry, strike, contract, action, entry_price, exit_price, pnl, spot_price, ref_price, note FROM trade_journal {where_sql} ORDER BY session_date DESC, id DESC LIMIT 3000", params).fetchall()
+        s_rows = conn.execute(f"SELECT session_date, mode, index_name, expiry, strike, ref_line, realized_pnl, unrealized_pnl, total_pnl, trades_count, stop_reason FROM daily_sessions {where_sql} ORDER BY session_date DESC LIMIT 1000", params).fetchall()
+    trades = [dict(r) for r in t_rows]
+    sessions = [dict(r) for r in s_rows]
+    closed_pnls = [float(t["pnl"]) for t in trades if t.get("pnl") is not None]
+    total_pnl = round(sum(float(s.get("total_pnl") or 0.0) for s in sessions), 2) if sessions else round(sum(closed_pnls), 2)
+    return jsonify({"ok": True, "mode": mode_u, "days": "ALL" if show_all else days_clamped, "total_pnl": total_pnl, "trades": trades, "sessions": sessions})
+
+
+@app.route("/")
+def home():
+    start_background_worker()
+    p = os.path.join(BASE_DIR, "templates", "index.html")
+    if os.path.exists(p):
+        with open(p, "r", encoding="utf-8") as f:
+            return make_response(f.read(), 200)
+    return make_response("<h3>FlipCore Running</h3>", 200)
