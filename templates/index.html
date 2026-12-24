@@ -164,7 +164,7 @@
     <h2>
       <span>Backtest & Monthly Report</span>
       <div class="controls">
-        <input id="btDays" type="number" min="1" max="730" value="20" style="width:90px" />
+        <input id="btDays" type="number" min="1" max="365" value="20" style="width:90px" />
         <label class="note"><input id="btCharges" type="checkbox" /> Deduct Charges</label>
         <button id="btnBt" class="btn-pri" onclick="runBacktest()">RUN BACKTEST</button>
       </div>
@@ -200,8 +200,7 @@
 
 <script>
 let liveChart = null, btChart = null;
-let cfgDirty = false;
-let credsDirty = false;
+let cfgDirty = false, credsDirty = false;
 
 function fmtRs(v){
   const n = Number(v || 0);
@@ -209,9 +208,8 @@ function fmtRs(v){
 }
 
 function setBanner(text, kind=""){
-  const b1 = document.getElementById("statusBanner");
-  const b2 = document.getElementById("authMsg");
-  [b1, b2].forEach(el => {
+  ["statusBanner", "authMsg"].forEach(id => {
+    const el = document.getElementById(id);
     if(!el) return;
     el.textContent = text || "";
     el.className = "banner" + (kind ? (" " + kind) : "");
@@ -221,11 +219,8 @@ function setBanner(text, kind=""){
 async function safeJsonFetch(url, opts={}){
   const r = await fetch(url, opts);
   const txt = await r.text();
-  try{
-    return JSON.parse(txt);
-  }catch(_){
-    return {ok:false, status:"error", error:`HTTP ${r.status}: ${txt.slice(0,180) || "Empty response"}`};
-  }
+  try{ return JSON.parse(txt); }
+  catch(_){ return {ok:false, status:"error", error:`HTTP ${r.status}: ${txt.slice(0,180) || "Empty response"}`}; }
 }
 
 function switchTab(name){
@@ -284,15 +279,12 @@ function renderLiveChart(candles, signals, refLine){
   if(liveChart) liveChart.destroy();
   liveChart = new Chart(ctx, {
     type:"line",
-    data:{
-      labels,
-      datasets:[
-        {label:"Close", data:closes, borderColor:"#38bdf8", borderWidth:2, pointRadius:0, tension:0.15},
-        {label:"Ref Line", data:refArr, borderColor:"#f59e0b", borderDash:[5,5], borderWidth:1.5, pointRadius:0},
-        {label:"CE Signal", data:cePts, borderColor:"#10b981", backgroundColor:"#10b981", pointRadius:5, showLine:false},
-        {label:"PE Signal", data:pePts, borderColor:"#f43f5e", backgroundColor:"#f43f5e", pointRadius:5, showLine:false}
-      ]
-    },
+    data:{labels, datasets:[
+      {label:"Close", data:closes, borderColor:"#38bdf8", borderWidth:2, pointRadius:0, tension:0.15},
+      {label:"Ref Line", data:refArr, borderColor:"#f59e0b", borderDash:[5,5], borderWidth:1.5, pointRadius:0},
+      {label:"CE Signal", data:cePts, borderColor:"#10b981", backgroundColor:"#10b981", pointRadius:5, showLine:false},
+      {label:"PE Signal", data:pePts, borderColor:"#f43f5e", backgroundColor:"#f43f5e", pointRadius:5, showLine:false}
+    ]},
     options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{labels:{color:"#cbd5e1"}}}, scales:{x:{ticks:{color:"#8fa0bd"}},y:{ticks:{color:"#8fa0bd"}}}}
   });
 }
@@ -404,11 +396,7 @@ async function verifyToken(){
     };
     const res = await safeJsonFetch("/api/verify-token", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
     credsDirty = false;
-    if(res.valid){
-      setBanner(res.message || `VALID (${res.user})`, "ok");
-    }else{
-      setBanner(res.message || res.error || "INVALID token", "bad");
-    }
+    setBanner(res.message || res.error || (res.valid ? "VALID" : "INVALID"), res.valid ? "ok" : "bad");
     refreshAll(true);
   }finally{
     btn.disabled = false; btn.textContent = "VERIFY & LOAD CAPITAL";
@@ -450,8 +438,7 @@ async function saveConfig(){
     upstox_access_token: document.getElementById("upAccessToken").value.trim()
   };
   const res = await safeJsonFetch("/api/config", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(payload)});
-  cfgDirty = false;
-  credsDirty = false;
+  cfgDirty = false; credsDirty = false;
   setBanner("Settings saved (" + (res.status || "ok") + ")", "ok");
   refreshAll(true);
 }
