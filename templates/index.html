@@ -46,7 +46,7 @@
     .form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
     .field{display:grid;gap:4px}
     .field label{font-size:11px;color:var(--mut)}
-    .chart-box{position:relative;height:330px;width:100%}
+    .chart-box{position:relative;height:350px;width:100%}
     .chart-box-sm{position:relative;height:220px;width:100%}
     .table-wrap{overflow:auto;max-height:340px;border:1px solid var(--line);border-radius:8px}
     table{width:100%;border-collapse:collapse;font-size:12px}
@@ -108,6 +108,10 @@
         <span id="chartTitle">Index Intraday Chart</span>
         <div class="controls">
           <span id="keyBasisNote" class="note">Session --</span>
+          <select id="chartStyle" onchange="rerenderCurrentChart()">
+            <option value="candle">Candles + Signals</option>
+            <option value="line">Line + Signals</option>
+          </select>
           <button id="btnBackToLive" class="btn-sec hidden" onclick="clearPreviewAndRefresh()">BACK TO LIVE</button>
         </div>
       </h2>
@@ -182,6 +186,12 @@
     <div class="chart-box-sm"><canvas id="btChart"></canvas></div>
     <div class="table-wrap">
       <table>
+        <thead><tr><th>Month</th><th>Trades</th><th>Win/Loss Days</th><th>P&L</th><th>Cum P&L</th></tr></thead>
+        <tbody id="btMonthlyBody"></tbody>
+      </table>
+    </div>
+    <div class="table-wrap">
+      <table>
         <thead><tr><th>Date</th><th>Strike</th><th>Expiry</th><th>Ref</th><th>Trades</th><th>Flips</th><th>Reason</th><th>P&L</th><th>Cum P&L</th></tr></thead>
         <tbody id="btBody"></tbody>
       </table>
@@ -227,6 +237,7 @@ let lastBacktestDaily = [];
 let selectedBtDate = null;
 let chartPreviewDay = null;
 let latestLiveConfig = {}, latestLiveState = {};
+let lastRenderedChartPayload = null;
 
 function fmtRs(v){
   const n = Number(v || 0);
@@ -293,7 +304,42 @@ document.querySelectorAll("#tab-settings input, #tab-settings select").forEach(e
   }
 });
 
+const candlestickPlugin = {
+  id: "flipcoreCandles",
+  beforeDatasetsDraw(chart, args, opts){
+    if(!opts || !opts.enabled || !opts.candles || !opts.candles.length) return;
+    const {ctx, chartArea, scales} = chart;
+    if(!chartArea || !scales.x || !scales.y) return;
+    const candles = opts.candles;
+    const step = candles.length > 1 ? Math.abs(scales.x.getPixelForValue(1) - scales.x.getPixelForValue(0)) : 12;
+    const bodyW = Math.max(2, Math.min(11, step * 0.65));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(chartArea.left, chartArea.top, chartArea.right - chartArea.left, chartArea.bottom - chartArea.top);
+    ctx.clip();
+    candles.forEach((c, i) => {
+      const x = scales.x.getPixelForValue(i);
+      const o = Number(c.open ?? c.close), h = Number(c.high ?? c.close), l = Number(c.low ?? c.close), cl = Number(c.close);
+      const isUp = cl >= o;
+      const color = isUp ? "#10b981" : "#f43f5e";
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(x, scales.y.getPixelForValue(h));
+      ctx.lineTo(x, scales.y.getPixelForValue(l));
+      ctx.stroke();
+      const yO = scales.y.getPixelForValue(o), yC = scales.y.getPixelForValue(cl);
+      const top = Math.min(yO, yC), hBox = Math.max(2, Math.abs(yC - yO));
+      ctx.fillStyle = color;
+      ctx.fillRect(x - bodyW / 2, top, bodyW, hBox);
+    });
+    ctx.restore();
+  }
+};
+
 function renderLiveChart(candles, signals, refLine, titleText, basisText){
+  lastRenderedChartPayload = {candles, signals, refLine, titleText, basisText};
+  const style = document.getElementById("chartStyle").value || "candle";
   const ctx = document.getElementById("liveChart").getContext("2d");
   const labels = (candles || []).map(c => c.time);
   const closes = (candles || []).map(c => c.close);
@@ -302,20 +348,54 @@ function renderLiveChart(candles, signals, refLine, titleText, basisText){
   (signals || []).forEach(s => { sigMap[s.time] = s; });
   const cePts = labels.map(t => sigMap[t] && sigMap[t].side === "CE" ? sigMap[t].price : null);
   const pePts = labels.map(t => sigMap[t] && sigMap[t].side === "PE" ? sigMap[t].price : null);
+
+  let minY = Infinity, maxY = -Infinity;
+  (candles || []).forEach(c => {
+    minY = Math.min(minY, Number(c.low ?? c.close));
+    maxY = Math.max(maxY, Number(c.high ?? c.close));
+  });
+  if(Number(refLine) > 0){ minY = Math.min(minY, Number(refLine)); maxY = Math.max(maxY, Number(refLine)); }
+  const pad = Number.isFinite(minY) && Number.isFinite(maxY) ? Math.max(5, (maxY - minY) * 0.05) : 10;
+
   if(liveChart) liveChart.destroy();
+  const datasets = [
+    {label:"Ref Line", data:refArr, borderColor:"#f59e0b", borderDash:[5,5], borderWidth:1.5, pointRadius:0},
+    {label:"CE Signal", data:cePts, borderColor:"#10b981", backgroundColor:"#10b981", pointRadius:6, pointStyle:"triangle", showLine:false},
+    {label:"PE Signal", data:pePts, borderColor:"#f43f5e", backgroundColor:"#f43f5e", pointRadius:6, pointStyle:"triangle", rotation:180, showLine:false}
+  ];
+  if(style === "line"){
+    datasets.unshift({label:"Close", data:closes, borderColor:"#38bdf8", borderWidth:2, pointRadius:0, tension:0.15});
+  }
   liveChart = new Chart(ctx, {
     type:"line",
-    data:{labels, datasets:[
-      {label:"Close", data:closes, borderColor:"#38bdf8", borderWidth:2, pointRadius:0, tension:0.15},
-      {label:"Ref Line", data:refArr, borderColor:"#f59e0b", borderDash:[5,5], borderWidth:1.5, pointRadius:0},
-      {label:"CE Signal", data:cePts, borderColor:"#10b981", backgroundColor:"#10b981", pointRadius:5, showLine:false},
-      {label:"PE Signal", data:pePts, borderColor:"#f43f5e", backgroundColor:"#f43f5e", pointRadius:5, showLine:false}
-    ]},
-    options:{responsive:true, maintainAspectRatio:false, plugins:{legend:{labels:{color:"#cbd5e1"}}}, scales:{x:{ticks:{color:"#8fa0bd"}},y:{ticks:{color:"#8fa0bd"}}}}
+    plugins:[candlestickPlugin],
+    data:{labels, datasets},
+    options:{
+      responsive:true, maintainAspectRatio:false,
+      plugins:{
+        legend:{labels:{color:"#cbd5e1"}},
+        flipcoreCandles:{enabled: style === "candle", candles: candles || []}
+      },
+      scales:{
+        x:{ticks:{color:"#8fa0bd"}},
+        y:{
+          ticks:{color:"#8fa0bd"},
+          min: Number.isFinite(minY) ? minY - pad : undefined,
+          max: Number.isFinite(maxY) ? maxY + pad : undefined
+        }
+      }
+    }
   });
   if(titleText) document.getElementById("chartTitle").textContent = titleText;
   if(basisText) document.getElementById("keyBasisNote").textContent = basisText;
   document.getElementById("btnBackToLive").classList.toggle("hidden", !chartPreviewDay);
+}
+
+function rerenderCurrentChart(){
+  if(lastRenderedChartPayload){
+    const p = lastRenderedChartPayload;
+    renderLiveChart(p.candles, p.signals, p.refLine, p.titleText, p.basisText);
+  }
 }
 
 function clearPreviewAndRefresh(){
@@ -570,6 +650,18 @@ async function runBacktest(){
     }
     document.getElementById("btSummary").textContent = `Total P&L: ${fmtRs(res.overall_pnl)} | Trades: ${res.total_trades} | Win/Loss Days: ${res.win_days}/${res.loss_days} | Sharpe: ${res.sharpe_ratio} (Click any date row to view trades & chart)`;
     document.getElementById("btSummary").className = "banner ok";
+
+    const monthly = res.monthly || [];
+    document.getElementById("btMonthlyBody").innerHTML = monthly.map(m => `
+      <tr>
+        <td>${m.month}</td>
+        <td>${m.trades ?? 0}</td>
+        <td>${m.win_days ?? 0}/${m.loss_days ?? 0}</td>
+        <td class="${Number(m.pnl||0)>0?'pos':(Number(m.pnl||0)<0?'neg':'')}">${fmtRs(m.pnl)}</td>
+        <td class="${Number(m.cum_pnl||0)>0?'pos':(Number(m.cum_pnl||0)<0?'neg':'')}">${fmtRs(m.cum_pnl)}</td>
+      </tr>
+    `).join("") || `<tr><td colspan="5" class="note">No monthly data</td></tr>`;
+
     const daily = res.daily || [];
     lastBacktestDaily = daily;
     document.getElementById("btBody").innerHTML = daily.map(d => {
