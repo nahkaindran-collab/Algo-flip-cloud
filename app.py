@@ -440,6 +440,40 @@ def fetch_broker_margin(token=None, force=False):
     return st.get("broker_margin", 0.0)
 
 
+
+def _sync_market_snapshot_on_verify(token, resolve_keys_too=True):
+    tok = (token or cfg.get("upstox_access_token") or "").strip()
+    if not tok:
+        return
+    today_s = ist_now().strftime("%Y-%m-%d")
+    idx = norm_idx(cfg.get("index"))
+    idx_key = UPSTOX_IDX_KEYS.get(idx, "")
+    try:
+        fetch_broker_margin(tok, force=True)
+        if idx_key:
+            ltp_m = fetch_upstox_ltp_map([idx_key], tok)
+            if ltp_m.get(idx_key) is not None:
+                with _state_lock:
+                    st["index_ltp"] = round(float(ltp_m[idx_key]), 2)
+            d_cs = [c for c in fetch_upstox_historical(idx_key, unit="days", days=15, token=tok) if c["date"] < today_s]
+            if d_cs:
+                prev_c = round(float(d_cs[-1]["close"]), 2)
+                with _state_lock:
+                    st["prev_day_close"] = prev_c
+                    if float(cfg.get("prev_close") or 0.0) <= 0:
+                        cfg["prev_close"] = prev_c
+                    st["fixed_strike"] = get_rounded_strike(float(cfg.get("prev_close") or prev_c), idx)
+            refresh_current_day_chart(force=True, update_ref=not bool(cfg.get("manual_locked")))
+            if resolve_keys_too and int(st.get("fixed_strike") or 0) > 0:
+                try:
+                    resolve_option_keys(idx, int(st["fixed_strike"]), ref_date=ist_now().date(), apply_to_cfg=True, strict_date=False)
+                except Exception:
+                    pass
+        save_runtime_snapshot()
+    except Exception as e:
+        add_log(f"Snapshot sync warning: {e}")
+
+
 def validate_upstox_token(token):
     tok = (token or "").strip()
     if not tok:
@@ -461,7 +495,7 @@ def validate_upstox_token(token):
             st["token_status"] = "VALID"
             st["token_user"] = str(uname)
             # Fetch margin in background so Verify Token returns INSTANTLY
-            threading.Thread(target=fetch_broker_margin, args=(tok, True), daemon=True).start()
+            threading.Thread(target=_sync_market_snapshot_on_verify, args=(tok, True), daemon=True).start()
             m_val = st.get("broker_margin", 0.0)
             msg = f"VALID ({uname}) | Margin syncing..."
             st["last_verify_msg"] = msg
@@ -796,26 +830,30 @@ def refresh_current_day_chart(force=False, update_ref=False):
     if not force and (time.time() - _last_chart_sync_ts) < 10.0 and st.get("chart_candles"):
         return
     _last_chart_sync_ts = time.time()
-    today_s = ist_now().strftime("%Y-%m-%d")
+    now_dt = ist_now()
+    today_s = now_dt.strftime("%Y-%m-%d")
     idx = norm_idx(cfg.get("index"))
     idx_key = UPSTOX_IDX_KEYS.get(idx, "")
     tf_min = max(1, min(int(cfg.get("timeframe_min") or 1), 240))
     tok = (cfg.get("upstox_access_token") or "").strip()
     today_1m = []
+    hist_1m = []
+    daily_cs = []
+
     if tok and idx_key:
         ltp_m = fetch_upstox_ltp_map([idx_key], tok)
         if ltp_m.get(idx_key) is not None:
             st["index_ltp"] = round(float(ltp_m[idx_key]), 2)
             _record_live_1m_tick(today_s, float(ltp_m[idx_key]))
         today_1m = fetch_today_intraday_1m(idx_key, tok)
-        if float(cfg.get("prev_close") or 0.0) <= 0 or float(st.get("prev_day_close") or 0.0) <= 0:
-            d_cs = [c for c in fetch_upstox_historical(idx_key, unit="days", days=10, token=tok) if c["date"] < today_s]
-            if d_cs:
-                prev_c = round(float(d_cs[-1]["close"]), 2)
-                st["prev_day_close"] = prev_c
-                if float(cfg.get("prev_close") or 0.0) <= 0:
-                    cfg["prev_close"] = prev_c
-                    st["fixed_strike"] = get_rounded_strike(prev_c, idx)
+        daily_cs = fetch_upstox_historical(idx_key, unit="days", days=20, token=tok)
+        prev_days = [c for c in daily_cs if c["date"] < today_s]
+        if prev_days and (float(cfg.get("prev_close") or 0.0) <= 0 or float(st.get("prev_day_close") or 0.0) <= 0):
+            prev_c = round(float(prev_days[-1]["close"]), 2)
+            st["prev_day_close"] = prev_c
+            if float(cfg.get("prev_close") or 0.0) <= 0:
+                cfg["prev_close"] = prev_c
+                st["fixed_strike"] = get_rounded_strike(prev_c, idx)
 
     merged = {f"{x['date']} {x['time']}": x for x in today_1m}
     for x in _live_1m_today:
@@ -823,22 +861,83 @@ def refresh_current_day_chart(force=False, update_ref=False):
             merged[f"{x['date']} {x['time']}"] = x
     day_1m = sorted(merged.values(), key=lambda x: f"{x['date']} {x['time']}")
     res_bars = _resample_from_0915(day_1m, tf_min)
+
+    display_date = today_s
+    is_fallback_session = False
+
+    # If today has no intraday candles (weekend / holiday / market closed), fall back to last trading session
+    if not res_bars and tok and idx_key:
+        hist_1m = fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=10, token=tok)
+        by_day = {}
+        for c in hist_1m:
+            if c["date"] < today_s:
+                by_day.setdefault(c["date"], []).append(c)
+        if by_day:
+            last_trade_day = sorted(by_day.keys())[-1]
+            res_bars = _resample_from_0915(by_day[last_trade_day], tf_min)
+            if res_bars:
+                display_date = last_trade_day
+                is_fallback_session = True
+                prev_prior = [c for c in daily_cs if c["date"] < last_trade_day]
+                if prev_prior:
+                    prev_c = round(float(prev_prior[-1]["close"]), 2)
+                    st["prev_day_close"] = prev_c
+                    if float(cfg.get("prev_close") or 0.0) <= 0:
+                        cfg["prev_close"] = prev_c
+                if int(st.get("fixed_strike") or 0) <= 0:
+                    basis_px = float(cfg.get("prev_close") or st.get("prev_day_close") or res_bars[0]["close"])
+                    st["fixed_strike"] = get_rounded_strike(basis_px, idx)
+                if float(st.get("index_ltp") or 0.0) <= 0:
+                    st["index_ltp"] = round(float(res_bars[-1]["close"]), 2)
+
     if res_bars:
+        if float(st.get("index_ltp") or 0.0) <= 0:
+            st["index_ltp"] = round(float(res_bars[-1]["close"]), 2)
         first_close = round(float(res_bars[0]["close"]), 2)
         st["first_candle_close"] = first_close
-        if update_ref or (not cfg.get("manual_locked")) or float(cfg.get("ref_line") or 0.0) <= 0:
-            cfg["ref_line"] = first_close
-        active_ref = float(cfg.get("ref_line") or first_close)
-        exp_lbl = format_expiry_label(cfg.get("active_expiry") or st.get("active_expiry"))
-        buf_pts = abs(float(cfg.get("flip_buffer_pts") or 0.0))
-        prev_c_disp = float(cfg.get("prev_close") or st.get("prev_day_close") or 0.0)
-        with _state_lock:
-            st["chart_date"] = today_s
-            st["active_session_date"] = today_s
-            st["chart_candles"] = res_bars
-            st["chart_signals"] = _compute_signals(res_bars, active_ref, buf_pts)
-            st["key_basis_note"] = f"Session {today_s} | {tf_min}m 1st Close {first_close:.2f} | Ref {active_ref:.2f} | Prev Close {prev_c_disp:.2f} | Strike {st.get('fixed_strike', 0)} | Expiry {exp_lbl}"
+        if is_fallback_session:
+            active_ref = first_close if (not cfg.get("manual_locked") or float(cfg.get("ref_line") or 0.0) <= 0) else float(cfg.get("ref_line"))
+        else:
+            if update_ref or (not cfg.get("manual_locked")) or float(cfg.get("ref_line") or 0.0) <= 0:
+                cfg["ref_line"] = first_close
+            active_ref = float(cfg.get("ref_line") or first_close)
+    else:
+        first_close = 0.0
+        if float(cfg.get("ref_line") or 0.0) <= 0 and float(cfg.get("prev_close") or st.get("prev_day_close") or 0.0) > 0:
+            cfg["ref_line"] = round(float(cfg.get("prev_close") or st.get("prev_day_close")), 2)
+        active_ref = float(cfg.get("ref_line") or 0.0)
 
+    exp_lbl = format_expiry_label(cfg.get("active_expiry") or st.get("active_expiry"))
+    buf_pts = abs(float(cfg.get("flip_buffer_pts") or 0.0))
+    prev_c_disp = float(cfg.get("prev_close") or st.get("prev_day_close") or 0.0)
+    sigs = _compute_signals(res_bars, active_ref, buf_pts)
+
+    # Overlay today's executed trade markers onto chart signals if on current day
+    if not is_fallback_session and (st.get("today_trades") or []):
+        bar_times = {c["time"] for c in res_bars}
+        seen_keys = {(s["time"], s["side"], s.get("tag", "")) for s in sigs}
+        for tr in reversed(st.get("today_trades") or []):
+            tm = str(tr.get("time") or "")[:5]
+            act = str(tr.get("action") or "").upper()
+            note = str(tr.get("note") or "")
+            side_lbl = "CE" if "CE" in note or "CE" in str(tr.get("strike") or "") else ("PE" if "PE" in note or "PE" in str(tr.get("strike") or "") else "")
+            if tm in bar_times and side_lbl in ("CE", "PE"):
+                tag = "EXIT" if "EXIT" in act else "ENTRY"
+                k = (tm, side_lbl, tag)
+                if k not in seen_keys:
+                    seen_keys.add(k)
+                    px_ref = tr.get("exit_price") if tag == "EXIT" else tr.get("entry_price")
+                    bar_obj = next((c for c in res_bars if c["time"] == tm), None)
+                    spot_px = float(bar_obj["close"]) if bar_obj else float(st.get("index_ltp") or active_ref)
+                    sigs.append({"time": tm, "side": side_lbl, "price": round(spot_px, 2), "tag": tag, "opt_price": px_ref})
+
+    with _state_lock:
+        st["chart_date"] = display_date
+        st["active_session_date"] = today_s
+        st["chart_candles"] = res_bars
+        st["chart_signals"] = sigs
+        prefix = f"Last Session {display_date} (Prev/Weekend)" if is_fallback_session else f"Session {display_date}"
+        st["key_basis_note"] = f"{prefix} | {tf_min}m 1st Close {first_close:.2f} | Ref {active_ref:.2f} | Prev Close {prev_c_disp:.2f} | Strike {st.get('fixed_strike', 0)} | Expiry {exp_lbl}"
 
 def compute_trail_sl(entry_px, peak_px, cur_sl_px, init_sl_pts, step_pts):
     entry_px = float(entry_px)
@@ -1135,7 +1234,7 @@ def step_engine_if_due():
             if cur_min > open_min + max(1, int(cfg.get("timeframe_min") or 5)):
                 _replay_missed_session_today(today_s, now_dt)
 
-        if st.get("running") or mkt_open:
+        if st.get("running") or mkt_open or (st.get("token_status") == "VALID" and (time.time() - float(_last_chart_sync_ts or 0.0)) > 45.0):
             refresh_current_day_chart(force=False, update_ref=not cfg.get("manual_locked"))
 
         cur_min = now_dt.hour * 60 + now_dt.minute
@@ -1540,7 +1639,10 @@ def api_status():
     threading.Thread(target=step_engine_if_due, daemon=True).start()
     with _state_lock:
         cfg["lot_size"] = get_lot_size(cfg["index"])
-        return jsonify({"config": cfg, "state": st, "lot_sizes": LOT_SIZES})
+        st_out = dict(st)
+        if float(st_out.get("prev_day_close") or 0.0) <= 0 and float(cfg.get("prev_close") or 0.0) > 0:
+            st_out["prev_day_close"] = float(cfg["prev_close"])
+        return jsonify({"config": cfg, "state": st_out, "lot_sizes": LOT_SIZES})
 
 
 @app.route("/api/credentials-lock", methods=["POST"])
