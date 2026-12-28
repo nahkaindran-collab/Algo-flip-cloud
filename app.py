@@ -1782,8 +1782,17 @@ def api_bt():
                 day_meta[ds] = (strike_v, "", pc_for_day, "", "")
         opt_map = {}
         if opt_keys:
+            def _fetch_opt_all(ok_key):
+                rows_h = fetch_upstox_historical(ok_key, "minutes", "1", min(days, 60), tok)
+                rows_t = fetch_today_intraday_1m(ok_key, tok)
+                if rows_t:
+                    merged_o = {f"{x['date']} {x['time']}": x for x in rows_h}
+                    for x in rows_t:
+                        merged_o[f"{x['date']} {x['time']}"] = x
+                    return sorted(merged_o.values(), key=lambda x: f"{x['date']} {x['time']}")
+                return rows_h
             with ThreadPoolExecutor(max_workers=min(5, len(opt_keys))) as pool:
-                futs = {pool.submit(fetch_upstox_historical, k, "minutes", "1", min(days, 60), tok): k for k in opt_keys}
+                futs = {pool.submit(_fetch_opt_all, k): k for k in opt_keys}
                 for fut in as_completed(futs):
                     opt_map[futs[fut]] = fut.result()
         bt_params = {"idx": idx, "tf_min": tf_min, "qty": qty, "exch_code": exch_code, "tgt": tgt, "ml": ml, "init_sl_pts": init_sl_pts, "trail_step_pts": trail_step_pts, "trail_active_after": trail_active_after, "trail_profit_step": trail_profit_step, "flip_buffer_pts": flip_buf, "max_flips_per_day": max_flips, "use_1st": use_1st, "manual_ref": b.get("ref_line") or cfg.get("ref_line"), "deduct_charges": deduct_charges}
