@@ -11,14 +11,16 @@
   }
   * { box-sizing: border-box; }
   body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); font-size: 13px; }
-  .wrap { max-width: 960px; margin: 0 auto; padding: 10px; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 10px; }
   .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
   .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
   .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; display: inline-block; }
   .b-green { background: #14532d; color: #86efac; }
   .b-red { background: #7f1d1d; color: #fca5a5; }
   .b-blue { background: #1e3a8a; color: #93c5fd; }
+  .b-amber { background: #78350f; color: #fcd34d; }
   .b-gray { background: #1f2937; color: #cbd5e1; }
   button { border: none; border-radius: 7px; padding: 8px 12px; font-weight: 700; color: #fff; cursor: pointer; font-size: 12px; }
   button:disabled { opacity: 0.55; cursor: not-allowed; }
@@ -36,10 +38,21 @@
   input, select { width: 100%; background: #0b1322; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 8px; font-size: 12px; }
   .msg { padding: 8px 10px; border-radius: 7px; background: #0f172a; border: 1px solid var(--border); font-size: 12px; margin-bottom: 10px; }
   .hidden { display: none; }
-  table { width: 100%; border-collapse: collapse; font-size: 11.5px; }
-  th, td { border-bottom: 1px solid var(--border); padding: 6px 4px; text-align: left; }
-  th { color: var(--muted); }
-  .log-box { max-height: 220px; overflow-y: auto; font-family: monospace; font-size: 11px; background: #090f1a; padding: 8px; border-radius: 6px; border: 1px solid var(--border); }
+  .table-wrap { width: 100%; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; min-width: 520px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 6px 6px; text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
+  tr.bt-row { cursor: pointer; }
+  tr.bt-row:hover { background: #1a2942; }
+  tr.bt-row.selected { background: #1e3a8a55; outline: 1px solid #3b82f6; }
+  .pos-g { color: #4ade80; font-weight: 700; }
+  .pos-r { color: #f87171; font-weight: 700; }
+  .log-box { max-height: 200px; overflow-y: auto; font-family: monospace; font-size: 11px; background: #090f1a; padding: 8px; border-radius: 6px; border: 1px solid var(--border); }
+  .chart-box { width: 100%; background: #090f1a; border: 1px solid var(--border); border-radius: 8px; padding: 6px; margin-bottom: 10px; }
+  canvas { width: 100%; height: 290px; display: block; }
+  .mini-kpi { background: #0b1322; border: 1px solid var(--border); border-radius: 7px; padding: 8px; }
+  .mini-kpi .l { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+  .mini-kpi .v { font-size: 14px; font-weight: 800; margin-top: 2px; }
 </style>
 </head>
 <body>
@@ -103,13 +116,30 @@
   </div>
 
   <div id="tab-live" class="card">
+    <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+      <div class="row">
+        <strong id="chartTitle">Live Chart (Ref Line &amp; CE/PE Flip Signals)</strong>
+        <span id="chartModeBadge" class="badge b-blue">LIVE</span>
+      </div>
+      <div class="row">
+        <span id="chartBasis" class="kpi-sub">Waiting for candles...</span>
+        <button id="btnBackLive" class="btn-gray hidden" onclick="backToLiveChart()">BACK TO LIVE</button>
+      </div>
+    </div>
+    <div class="chart-box">
+      <canvas id="liveChart" width="900" height="290"></canvas>
+    </div>
+
     <div style="font-weight:700; margin-bottom:6px;">Today's Logs</div>
     <div id="logBox" class="log-box"></div>
+
     <div style="font-weight:700; margin:10px 0 6px;">Today's Trades</div>
-    <table>
-      <thead><tr><th>Time</th><th>Action</th><th>Contract</th><th>Entry</th><th>Exit</th><th>PnL</th></tr></thead>
-      <tbody id="todayTradesBody"></tbody>
-    </table>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Time</th><th>Action</th><th>Contract / Strike</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Note</th></tr></thead>
+        <tbody id="todayTradesBody"></tbody>
+      </table>
+    </div>
   </div>
 
   <div id="tab-settings" class="card hidden">
@@ -159,15 +189,64 @@
 
   <div id="tab-bt" class="card hidden">
     <div class="row" style="margin-bottom:10px;">
-      <input id="btDays" type="number" value="20" style="width:90px;">
-      <label style="margin:0;"><input id="btCharges" type="checkbox" style="width:auto;"> Deduct Charges</label>
-      <button id="btnBt" class="btn-blue" onclick="runBacktest()">RUN BACKTEST</button>
+      <div style="width:90px;"><label>Days</label><input id="btDays" type="number" value="20"></div>
+      <label style="margin:14px 0 0 0;"><input id="btCharges" type="checkbox" style="width:auto;"> Deduct Charges</label>
+      <button id="btnBt" class="btn-blue" style="margin-top:14px;" onclick="runBacktest()">RUN BACKTEST</button>
     </div>
-    <div id="btSummary" class="msg">Click Run Backtest to fetch historical data.</div>
-    <table>
-      <thead><tr><th>Date</th><th>Ref</th><th>Trades</th><th>PnL</th><th>Reason</th></tr></thead>
-      <tbody id="btBody"></tbody>
-    </table>
+
+    <div id="btSummary" class="msg">Click Run Backtest to fetch historical data &amp; full trade-by-trade report.</div>
+
+    <div id="btSelectedBox" class="card hidden" style="background:#0b1322; border-color:#3b82f6;">
+      <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+        <div>
+          <strong id="btSelTitle">Selected Date Chart</strong>
+          <span id="btSelMeta" class="kpi-sub" style="margin-left:8px;"></span>
+        </div>
+        <div class="row">
+          <button class="btn-blue" onclick="openSelectedInLiveTab()">OPEN IN LIVE TAB</button>
+          <button class="btn-gray" onclick="clearSelectedDate()">CLEAR</button>
+        </div>
+      </div>
+      <div class="chart-box" style="margin-bottom:0;">
+        <canvas id="btChart" width="900" height="250"></canvas>
+      </div>
+    </div>
+
+    <div id="btKpis" class="grid-3 hidden" style="margin-bottom:10px;">
+      <div class="mini-kpi"><div class="l">Overall PnL</div><div id="btPnl" class="v">₹0</div></div>
+      <div class="mini-kpi"><div class="l">Trades</div><div id="btTrades" class="v">0</div></div>
+      <div class="mini-kpi"><div class="l">Win / Loss Days</div><div id="btWL" class="v">0 / 0</div></div>
+      <div class="mini-kpi"><div class="l">Sharpe Ratio</div><div id="btSharpe" class="v">0</div></div>
+      <div class="mini-kpi"><div class="l">Expectancy</div><div id="btExp" class="v">₹0</div></div>
+      <div class="mini-kpi"><div class="l">Max Win / Loss</div><div id="btMax" class="v">₹0 / ₹0</div></div>
+    </div>
+
+    <div style="font-weight:700; margin:8px 0 4px;">Monthly Report</div>
+    <div class="table-wrap" style="margin-bottom:10px;">
+      <table>
+        <thead><tr><th>Month</th><th>PnL</th><th>Cum PnL</th><th>Win Days</th><th>Loss Days</th><th>Trades</th></tr></thead>
+        <tbody id="btMonthlyBody"></tbody>
+      </table>
+    </div>
+
+    <div style="font-weight:700; margin:8px 0 4px;">Daily Summary <span class="kpi-sub">(Click any date row to view Chart &amp; Ref Line)</span></div>
+    <div class="table-wrap" style="margin-bottom:10px;">
+      <table>
+        <thead><tr><th>Date</th><th>Strike</th><th>Expiry</th><th>Ref</th><th>Trades</th><th>PnL</th><th>Cum PnL</th><th>Reason</th></tr></thead>
+        <tbody id="btBody"></tbody>
+      </table>
+    </div>
+
+    <div style="font-weight:700; margin:8px 0 4px;">
+      <span id="btTradeTitle">Backtest Trade Details (Entry / Exit / Strike)</span>
+      <button id="btnShowAllTrades" class="btn-gray hidden" style="padding:3px 8px; font-size:10px; margin-left:8px;" onclick="clearSelectedDate()">SHOW ALL DATES</button>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Strike / Contract</th><th>Side</th><th>Entry Time</th><th>Entry Price</th><th>Exit Time</th><th>Exit Price</th><th>Trail SL</th><th>PnL</th><th>Reason</th></tr></thead>
+        <tbody id="btTradeBody"></tbody>
+      </table>
+    </div>
   </div>
 
   <div id="tab-journal" class="card hidden">
@@ -176,16 +255,21 @@
       <button class="btn-blue" onclick="loadJournal()">LOAD JOURNAL</button>
     </div>
     <div id="jSummary" class="kpi-sub" style="margin-bottom:6px;"></div>
-    <table>
-      <thead><tr><th>Date</th><th>Time</th><th>Action</th><th>Contract</th><th>Entry</th><th>Exit</th><th>PnL</th></tr></thead>
-      <tbody id="jBody"></tbody>
-    </table>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Date</th><th>Time</th><th>Action</th><th>Contract</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Note</th></tr></thead>
+        <tbody id="jBody"></tbody>
+      </table>
+    </div>
   </div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
 let _hydrated = false;
+let _lastBtDaily = [];
+let _selectedBtDate = null;
+let _liveChartCache = { candles: [], signals: [], refPrice: 0, basis: "" };
 
 async function fetchTimeout(url, opts = {}, ms = 10000) {
   const ctrl = new AbortController();
@@ -199,12 +283,23 @@ async function fetchTimeout(url, opts = {}, ms = 10000) {
 
 function setMsg(txt) { $("statusMsg").textContent = txt; }
 
+function pnlClass(v) {
+  const n = Number(v);
+  if (isNaN(n) || n === 0) return "";
+  return n > 0 ? "pos-g" : "pos-r";
+}
+
 function showTab(name, btn) {
   ["live", "settings", "bt", "journal"].forEach(k => $("tab-" + k).classList.add("hidden"));
   $("tab-" + name).classList.remove("hidden");
   document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
   if (btn) btn.classList.add("active");
   if (name === "journal") loadJournal();
+  if (name === "live") renderActiveLiveTabChart();
+  if (name === "bt" && _selectedBtDate) {
+    const dayObj = _lastBtDaily.find(x => x.date === _selectedBtDate);
+    if (dayObj) drawCandlesOnCanvas("btChart", dayObj.candles || [], dayObj.signals || [], Number(dayObj.ref_used || 0), `No candles for ${dayObj.date}`);
+  }
 }
 
 function hydrateForm(c) {
@@ -232,6 +327,181 @@ function hydrateForm(c) {
   $("fCloseTime").value = c.close_time || "15:25";
 }
 
+function drawCandlesOnCanvas(canvasId, candles, signals, refPrice, emptyMsg) {
+  const cv = $(canvasId);
+  if (!cv) return;
+  const ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = "#090f1a";
+  ctx.fillRect(0, 0, W, H);
+
+  if (!candles || candles.length === 0) {
+    ctx.fillStyle = "#8ea3c7";
+    ctx.font = "14px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(emptyMsg || "No candles yet.", W / 2, H / 2);
+    return;
+  }
+
+  const padL = 12, padR = 62, padT = 18, padB = 24;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  let minP = Infinity, maxP = -Infinity;
+  candles.forEach(c => {
+    minP = Math.min(minP, Number(c.low));
+    maxP = Math.max(maxP, Number(c.high));
+  });
+  if (refPrice > 0) {
+    minP = Math.min(minP, refPrice);
+    maxP = Math.max(maxP, refPrice);
+  }
+  const range = Math.max(1, maxP - minP);
+  minP -= range * 0.08;
+  maxP += range * 0.08;
+  const yOf = p => padT + ((maxP - p) / (maxP - minP)) * plotH;
+
+  ctx.strokeStyle = "#1e293b";
+  ctx.lineWidth = 1;
+  ctx.fillStyle = "#8ea3c7";
+  ctx.font = "10px monospace";
+  ctx.textAlign = "left";
+  for (let i = 0; i <= 4; i++) {
+    const pv = minP + ((maxP - minP) * i) / 4;
+    const yy = yOf(pv);
+    ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(W - padR, yy); ctx.stroke();
+    ctx.fillText(pv.toFixed(1), W - padR + 4, yy + 3);
+  }
+
+  if (refPrice > 0) {
+    const ry = yOf(refPrice);
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = "#f59e0b";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath(); ctx.moveTo(padL, ry); ctx.lineTo(W - padR, ry); ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = "#f59e0b";
+    ctx.fillText("REF " + refPrice.toFixed(1), padL + 4, Math.max(padT + 10, ry - 4));
+  }
+
+  const step = plotW / Math.max(1, candles.length);
+  const bw = Math.max(2, Math.min(12, step * 0.65));
+  const idxByTime = {};
+
+  candles.forEach((c, i) => {
+    idxByTime[c.time] = i;
+    const x = padL + i * step + step / 2;
+    const o = Number(c.open), h = Number(c.high), l = Number(c.low), cl = Number(c.close);
+    const up = cl >= o;
+    const col = up ? "#22c55e" : "#ef4444";
+    ctx.strokeStyle = col;
+    ctx.fillStyle = col;
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, yOf(h)); ctx.lineTo(x, yOf(l)); ctx.stroke();
+    const yO = yOf(o), yC = yOf(cl);
+    const top = Math.min(yO, yC);
+    const hh = Math.max(1.5, Math.abs(yC - yO));
+    ctx.fillRect(x - bw / 2, top, bw, hh);
+
+    if (i === 0 || i === candles.length - 1 || i % Math.max(1, Math.floor(candles.length / 6)) === 0) {
+      ctx.fillStyle = "#8ea3c7";
+      ctx.textAlign = "center";
+      ctx.fillText(c.time, x, H - 7);
+    }
+  });
+
+  (signals || []).forEach(sg => {
+    const i = idxByTime[sg.time];
+    if (i === undefined) return;
+    const x = padL + i * step + step / 2;
+    const y = yOf(Number(sg.price || candles[i].close));
+    const isCE = sg.side === "CE";
+    ctx.fillStyle = isCE ? "#22c55e" : "#ef4444";
+    ctx.font = "bold 10px sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(isCE ? "▲ CE" : "▼ PE", x, isCE ? Math.min(H - padB - 4, y + 14) : Math.max(padT + 10, y - 8));
+  });
+}
+
+function renderActiveLiveTabChart() {
+  if (_selectedBtDate) {
+    const dayObj = _lastBtDaily.find(x => x.date === _selectedBtDate);
+    if (dayObj) {
+      $("chartTitle").textContent = `Backtest Chart — ${dayObj.date} (Strike ${dayObj.strike_used || "--"})`;
+      $("chartModeBadge").textContent = "BT SNAPSHOT";
+      $("chartModeBadge").className = "badge b-amber";
+      $("chartBasis").textContent = `Ref ${Number(dayObj.ref_used || 0).toFixed(2)} | Expiry ${dayObj.expiry_label || "--"} | PnL ₹${dayObj.pnl}`;
+      $("btnBackLive").classList.remove("hidden");
+      drawCandlesOnCanvas("liveChart", dayObj.candles || [], dayObj.signals || [], Number(dayObj.ref_used || 0), `No candles for ${dayObj.date}`);
+      return;
+    }
+  }
+  $("chartTitle").textContent = "Live Chart (Ref Line & CE/PE Flip Signals)";
+  $("chartModeBadge").textContent = "LIVE";
+  $("chartModeBadge").className = "badge b-blue";
+  $("chartBasis").textContent = _liveChartCache.basis || `${(_liveChartCache.candles || []).length} candles`;
+  $("btnBackLive").classList.add("hidden");
+  drawCandlesOnCanvas("liveChart", _liveChartCache.candles || [], _liveChartCache.signals || [], Number(_liveChartCache.refPrice || 0), "No candles yet. Verify Upstox Token or wait for market data.");
+}
+
+function backToLiveChart() {
+  _selectedBtDate = null;
+  document.querySelectorAll("tr.bt-row").forEach(tr => tr.classList.remove("selected"));
+  renderActiveLiveTabChart();
+}
+
+function selectBacktestDate(dateStr) {
+  const dayObj = _lastBtDaily.find(x => x.date === dateStr);
+  if (!dayObj) return;
+  _selectedBtDate = dateStr;
+
+  document.querySelectorAll("tr.bt-row").forEach(tr => {
+    tr.classList.toggle("selected", tr.dataset.date === dateStr);
+  });
+
+  $("btSelectedBox").classList.remove("hidden");
+  $("btSelTitle").textContent = `Backtest Chart — ${dayObj.date}`;
+  $("btSelMeta").textContent = `Strike ${dayObj.strike_used || "--"} | Expiry ${dayObj.expiry_label || "--"} | Ref ${Number(dayObj.ref_used || 0).toFixed(2)} | PnL ₹${dayObj.pnl} | ${dayObj.exit_reason || ""}`;
+  drawCandlesOnCanvas("btChart", dayObj.candles || [], dayObj.signals || [], Number(dayObj.ref_used || 0), `No candles for ${dayObj.date}`);
+  renderBtTradeTable(dayObj.date);
+  $("btSelectedBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+function clearSelectedDate() {
+  _selectedBtDate = null;
+  $("btSelectedBox").classList.add("hidden");
+  document.querySelectorAll("tr.bt-row").forEach(tr => tr.classList.remove("selected"));
+  renderBtTradeTable(null);
+  renderActiveLiveTabChart();
+}
+
+function openSelectedInLiveTab() {
+  if (!_selectedBtDate) return;
+  const btns = document.querySelectorAll(".tab-btn");
+  showTab("live", btns[0]);
+}
+
+function renderBtTradeTable(filterDate) {
+  const tradeRows = [];
+  (_lastBtDaily || []).forEach(x => {
+    if (filterDate && x.date !== filterDate) return;
+    (x.trade_details || []).forEach(t => {
+      tradeRows.push(
+        `<tr><td>${x.date}</td><td>${t.contract || t.strike || "--"}</td><td>${t.side || "--"}</td><td>${t.entry_time || "--"}</td><td>${t.entry_price ?? "--"}</td><td>${t.exit_time || "--"}</td><td>${t.exit_price ?? "--"}</td><td>${t.trail_sl ?? "--"}</td><td class="${pnlClass(t.pnl)}">₹${t.pnl ?? 0}</td><td>${t.reason || ""}</td></tr>`
+      );
+    });
+  });
+  $("btTradeTitle").textContent = filterDate
+    ? `Backtest Trade Details — ${filterDate}`
+    : "Backtest Trade Details (Entry / Exit / Strike)";
+  $("btnShowAllTrades").classList.toggle("hidden", !filterDate);
+  $("btTradeBody").innerHTML = tradeRows.length
+    ? tradeRows.join("")
+    : `<tr><td colspan="10">${filterDate ? `No trades on ${filterDate}.` : "No trades executed in selected range."}</td></tr>`;
+}
+
 async function loadStatus(forceHydrate = false) {
   try {
     const r = await fetchTimeout("/api/status", {}, 8000);
@@ -253,8 +523,19 @@ async function loadStatus(forceHydrate = false) {
     $("kMargin").textContent = "₹" + Number(s.broker_margin || 0).toFixed(2);
     $("kUser").textContent = `User: ${s.token_user || "--"}`;
     $("keyInfo").textContent = `CE: ${c.ce_instrument_key || "--"} | PE: ${c.pe_instrument_key || "--"} | Expiry: ${c.active_expiry || "--"}`;
+
+    _liveChartCache = {
+      candles: s.chart_candles || [],
+      signals: s.chart_signals || [],
+      refPrice: Number(c.ref_line || 0),
+      basis: s.key_basis_note || `${(s.chart_candles || []).length} candles`,
+    };
+    if (!$("tab-live").classList.contains("hidden")) {
+      renderActiveLiveTabChart();
+    }
+
     $("logBox").innerHTML = (s.logs || []).map(l => `<div>${l}</div>`).join("");
-    $("todayTradesBody").innerHTML = (s.today_trades || []).map(t => `<tr><td>${t.time}</td><td>${t.action}</td><td>${t.strike}</td><td>${t.entry_price ?? "--"}</td><td>${t.exit_price ?? "--"}</td><td>${t.pnl ?? "--"}</td></tr>`).join("");
+    $("todayTradesBody").innerHTML = (s.today_trades || []).map(t => `<tr><td>${t.time}</td><td>${t.action}</td><td>${t.strike}</td><td>${t.entry_price ?? "--"}</td><td>${t.exit_price ?? "--"}</td><td class="${pnlClass(t.pnl)}">${t.pnl ?? "--"}</td><td>${t.note || ""}</td></tr>`).join("");
     if (!_hydrated || forceHydrate) {
       hydrateForm(c);
       _hydrated = true;
@@ -370,6 +651,9 @@ async function ctrl(cmd) {
 
 async function runBacktest() {
   const btn = $("btnBt"); btn.disabled = true; btn.textContent = "RUNNING...";
+  $("btSummary").textContent = "Running backtest...";
+  _selectedBtDate = null;
+  $("btSelectedBox").classList.add("hidden");
   try {
     const r = await fetchTimeout("/api/backtest", {
       method: "POST", headers: { "Content-Type": "application/json" },
@@ -377,8 +661,28 @@ async function runBacktest() {
     }, 60000);
     const d = await r.json();
     if (!d.ok) { $("btSummary").textContent = d.error || "Backtest error"; return; }
-    $("btSummary").textContent = `Overall PnL: ₹${d.overall_pnl} | Trades: ${d.total_trades} | Win Days: ${d.win_days} | Loss Days: ${d.loss_days}`;
-    $("btBody").innerHTML = (d.daily || []).map(x => `<tr><td>${x.date}</td><td>${x.ref_used}</td><td>${x.trades}</td><td>₹${x.pnl}</td><td>${x.exit_reason}</td></tr>`).join("");
+
+    _lastBtDaily = d.daily || [];
+
+    $("btKpis").classList.remove("hidden");
+    $("btPnl").textContent = `₹${d.overall_pnl}`;
+    $("btPnl").className = "v " + pnlClass(d.overall_pnl);
+    $("btTrades").textContent = d.total_trades || 0;
+    $("btWL").textContent = `${d.win_days || 0} / ${d.loss_days || 0}`;
+    $("btSharpe").textContent = d.sharpe_ratio ?? 0;
+    $("btExp").textContent = `₹${d.expectancy ?? 0}`;
+    $("btMax").textContent = `₹${d.max_profit ?? 0} / ₹${d.max_loss_metric ?? 0}`;
+    $("btSummary").textContent = `Done (${d.data_source || "UPSTOX"}) | Overall PnL: ₹${d.overall_pnl} | Trades: ${d.total_trades} | Click any date row below for chart.`;
+
+    $("btMonthlyBody").innerHTML = (d.monthly || []).map(m =>
+      `<tr><td>${m.month}</td><td class="${pnlClass(m.pnl)}">₹${m.pnl}</td><td class="${pnlClass(m.cum_pnl)}">₹${m.cum_pnl}</td><td>${m.win_days}</td><td>${m.loss_days}</td><td>${m.trades}</td></tr>`
+    ).join("");
+
+    $("btBody").innerHTML = _lastBtDaily.map(x =>
+      `<tr class="bt-row" data-date="${x.date}" onclick="selectBacktestDate('${x.date}')"><td>${x.date}</td><td>${x.strike_used || "--"}</td><td>${x.expiry_label || x.expiry_used || "--"}</td><td>${x.ref_used}</td><td>${x.trades}</td><td class="${pnlClass(x.pnl)}">₹${x.pnl}</td><td class="${pnlClass(x.cum_pnl)}">₹${x.cum_pnl}</td><td>${x.exit_reason}</td></tr>`
+    ).join("");
+
+    renderBtTradeTable(null);
   } catch (e) {
     $("btSummary").textContent = "Backtest error: " + e.message;
   } finally {
@@ -390,7 +694,7 @@ async function loadJournal() {
   const r = await fetchTimeout("/api/paper-report?mode=" + $("jMode").value, {}, 10000);
   const d = await r.json();
   $("jSummary").textContent = `Total PnL: ₹${d.total_pnl || 0} | Trades: ${(d.trades || []).length}`;
-  $("jBody").innerHTML = (d.trades || []).map(t => `<tr><td>${t.session_date}</td><td>${(t.logged_at || "").slice(-8)}</td><td>${t.action}</td><td>${t.contract}</td><td>${t.entry_price ?? "--"}</td><td>${t.exit_price ?? "--"}</td><td>${t.pnl ?? "--"}</td></tr>`).join("");
+  $("jBody").innerHTML = (d.trades || []).map(t => `<tr><td>${t.session_date}</td><td>${(t.logged_at || "").slice(-8)}</td><td>${t.action}</td><td>${t.contract}</td><td>${t.entry_price ?? "--"}</td><td>${t.exit_price ?? "--"}</td><td class="${pnlClass(t.pnl)}">${t.pnl ?? "--"}</td><td>${t.note || ""}</td></tr>`).join("");
 }
 
 loadStatus(true);
