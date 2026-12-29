@@ -460,9 +460,11 @@ def _sync_market_snapshot_on_verify(token, resolve_keys_too=True):
                 prev_c = round(float(d_cs[-1]["close"]), 2)
                 with _state_lock:
                     st["prev_day_close"] = prev_c
-                    if float(cfg.get("prev_close") or 0.0) <= 0:
+                    # Only auto-seed cfg["prev_close"] if user hasn't manually set it yet
+                    if True:
                         cfg["prev_close"] = prev_c
-                    st["fixed_strike"] = get_rounded_strike(float(cfg.get("prev_close") or prev_c), idx)
+                    cfg["prev_close"] = prev_c
+                    st["fixed_strike"] = get_rounded_strike(prev_c, idx)
             refresh_current_day_chart(force=True, update_ref=not bool(cfg.get("manual_locked")))
             if resolve_keys_too and int(st.get("fixed_strike") or 0) > 0:
                 try:
@@ -583,10 +585,11 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
         resp = _http_session.post("https://api.upstox.com/v2/order/place", json=payload, headers=headers, timeout=5)
         body = resp.json() if resp.content else {}
         oid = (body.get("data") or {}).get("order_id")
-        if resp.status_code in (200, 201) and (body.get("status") == "success" or oid):
+        if resp.status_code in (200, 201) and body.get("status") == "success" and oid:
             _mark_executed_order_key(idempotency_key, oid)
+            add_log(f"LIVE {transaction_type} {side_side} qty={qty} oid={oid}")
             threading.Thread(target=fetch_broker_margin, args=(tok, True), daemon=True).start()
-            return True, oid or "OK"
+            return True, oid
         err_msg = body.get("message") or f"HTTP {resp.status_code}"
         record_today_event("ORDER_FAILED", side_side, None, None, None, f"{transaction_type} {err_msg}")
         return False, err_msg
@@ -736,6 +739,16 @@ def _resample_from_0915(candles, tf_min):
     return grouped
 
 
+
+def _is_candle_closed(bar_time_s, tf_min, now_dt=None):
+    dt = now_dt or ist_now()
+    start_m = 9 * 60 + 15
+    bar_m = hhmm_to_min(bar_time_s, start_m)
+    tf = max(1, int(tf_min or 1))
+    end_m = bar_m + tf
+    cur_m = dt.hour * 60 + dt.minute
+    return cur_m >= end_m
+
 def _compute_signals(candles, ref_price, buffer_pts=0.0):
     sigs = []
     if not candles or len(candles) < 2 or float(ref_price or 0.0) <= 0:
@@ -791,7 +804,7 @@ def fetch_upstox_historical(inst_key, unit="minutes", interval="1", days=5, toke
     tok = (token or cfg.get("upstox_access_token") or "").strip()
     if not tok or not inst_key:
         return []
-    days_clamped = max(1, min(int(days or 5), 1825))
+    days_clamped = max(1, min(int(days or 1), 1825))
     cache_key = (tok[-12:], inst_key, unit, str(interval), days_clamped)
     cached = _hist_cache.get(cache_key)
     if not bypass_cache and cached and (time.time() - cached["ts"]) < 300:
@@ -848,12 +861,13 @@ def refresh_current_day_chart(force=False, update_ref=False):
         today_1m = fetch_today_intraday_1m(idx_key, tok)
         daily_cs = fetch_upstox_historical(idx_key, unit="days", days=20, token=tok)
         prev_days = [c for c in daily_cs if c["date"] < today_s]
-        if prev_days and (float(cfg.get("prev_close") or 0.0) <= 0 or float(st.get("prev_day_close") or 0.0) <= 0):
+        if prev_days:
             prev_c = round(float(prev_days[-1]["close"]), 2)
             st["prev_day_close"] = prev_c
-            if float(cfg.get("prev_close") or 0.0) <= 0:
+            if True:
                 cfg["prev_close"] = prev_c
-                st["fixed_strike"] = get_rounded_strike(prev_c, idx)
+            basis_px = float(cfg.get("prev_close") or prev_c)
+            st["fixed_strike"] = get_rounded_strike(basis_px, idx)
 
     merged = {f"{x['date']} {x['time']}": x for x in today_1m}
     for x in _live_1m_today:
@@ -1020,7 +1034,7 @@ def _replay_missed_session_today(today_s, now_dt):
         return False
     idx_now = norm_idx(cfg.get("index"))
     idx_key = UPSTOX_IDX_KEYS.get(idx_now, "")
-    tf_min = max(1, min(int(cfg.get("timeframe_min") or 5), 240))
+    tf_min = max(1, min(int(cfg.get("timeframe_min") or 1), 240))
     fixed_st = int(st.get("fixed_strike") or 0)
     _ensure_option_keys_ready(idx_now, fixed_st)
     ce_k = (cfg.get("ce_instrument_key") or "").strip()
@@ -1031,7 +1045,7 @@ def _replay_missed_session_today(today_s, now_dt):
 
     idx_1m = fetch_today_intraday_1m(idx_key, tok)
     cs = _resample_from_0915(idx_1m, tf_min)
-    if len(cs) < 2:
+    if len(cs) < 3:
         return False
 
     ce_1m = fetch_today_intraday_1m(ce_k, tok)
@@ -1219,7 +1233,9 @@ def step_engine_if_due():
                 st["active_session_date"] = today_s
 
             if float(cfg.get("prev_close") or 0.0) > 0:
-                st["fixed_strike"] = get_rounded_strike(cfg.get("prev_close"), cfg.get("index"))
+                new_st = get_rounded_strike(cfg.get("prev_close"), cfg.get("index"))
+                if new_st != st.get("fixed_strike") and st.get("position") is None:
+                    st["fixed_strike"] = new_st
 
             should_engage = mkt_open and (st.get("armed") or st.get("armed_date") == today_s) and not st.get("stopped_for_day") and not st.get("running")
             if should_engage:
@@ -1231,7 +1247,7 @@ def step_engine_if_due():
             add_log("09:15 Market Open -> Auto-Engaging Armed Bot")
             cur_min = now_dt.hour * 60 + now_dt.minute
             open_min = hhmm_to_min(cfg.get("open_time", "09:15"), 555)
-            if cur_min > open_min + max(1, int(cfg.get("timeframe_min") or 5)):
+            if cur_min > open_min + max(1, int(cfg.get("timeframe_min") or 1)):
                 _replay_missed_session_today(today_s, now_dt)
 
         if st.get("running") or mkt_open or (st.get("token_status") == "VALID" and (time.time() - float(_last_chart_sync_ts or 0.0)) > 45.0):
@@ -1392,24 +1408,32 @@ def step_engine_if_due():
                 st["stop_reason"] = "DAY_CAP_HIT"
             persist_daily_session(save_snap=True)
             return
-        ref = float(cfg.get("ref_line") or 0.0)
+        tf_now = max(1, min(int(cfg.get("timeframe_min") or 1), 240))
+        closed_bars = [b for b in res_bars if _is_candle_closed(b["time"], tf_now, now_dt)]
+        ref = float(closed_bars[0]["close"]) if (closed_bars and (not cfg.get("manual_locked") or float(cfg.get("ref_line") or 0.0) <= 0)) else float(cfg.get("ref_line") or 0.0)
+        if ref > 0 and not cfg.get("manual_locked"):
+            cfg["ref_line"] = round(ref, 2)
         buf_pts = abs(float(cfg.get("flip_buffer_pts") or 0.0))
         if max_flips <= 0 and (time.time() - _last_zero_flips_warn_ts) > 300:
             _last_zero_flips_warn_ts = time.time()
             add_log("Warning: Max Flips/Day is 0 -> Auto entries disabled")
-        eval_price = live_spot if live_spot is not None else latest_bar_close
-        eval_id = latest_bar_id or f"{today_s} {now_dt.strftime('%H:%M')}"
-        if ref > 0 and max_flips > 0 and eval_price is not None and eval_id != st.get("last_evaluated_bar"):
-            with _state_lock:
-                if int(st.get("flips_today") or 0) < max_flips:
-                    if float(eval_price) > (ref + buf_pts) and int(st.get("active_side") or 0) != 1:
-                        st["pending_side"] = "CE"
-                        st["pending_bar_id"] = eval_id
-                        st["last_evaluated_bar"] = eval_id
-                    elif float(eval_price) < (ref - buf_pts) and int(st.get("active_side") or 0) != -1:
-                        st["pending_side"] = "PE"
-                        st["pending_bar_id"] = eval_id
-                        st["last_evaluated_bar"] = eval_id
+        if ref > 0 and max_flips > 0 and len(closed_bars) >= 2:
+            last_closed = closed_bars[-1]
+            eval_id = f"{last_closed['date']} {last_closed['time']}"
+            eval_close = float(last_closed["close"])
+            if eval_id != st.get("last_evaluated_bar"):
+                with _state_lock:
+                    if int(st.get("flips_today") or 0) < max_flips:
+                        if eval_close > (ref + buf_pts) and int(st.get("active_side") or 0) != 1:
+                            st["pending_side"] = "CE"
+                            st["pending_bar_id"] = eval_id
+                            st["last_evaluated_bar"] = eval_id
+                            add_log(f"Signal CE armed on closed {tf_now}m bar {last_closed['time']} (close {eval_close:.2f} > ref {ref:.2f})")
+                        elif eval_close < (ref - buf_pts) and int(st.get("active_side") or 0) != -1:
+                            st["pending_side"] = "PE"
+                            st["pending_bar_id"] = eval_id
+                            st["last_evaluated_bar"] = eval_id
+                            add_log(f"Signal PE armed on closed {tf_now}m bar {last_closed['time']} (close {eval_close:.2f} < ref {ref:.2f})")
         persist_daily_session(save_snap=False)
     except Exception as e:
         add_log(f"Engine catch: {e}")
@@ -1743,10 +1767,14 @@ def api_cfg():
             cfg["credentials_locked"] = bool(b["credentials_locked"])
         cfg["manual_locked"] = bool(b.get("manual_locked", False))
         cfg["index"] = norm_idx(cfg["index"])
+        if "timeframe_min" in b:
+            cfg["timeframe_saved"] = True
         cfg["timeframe_min"] = max(1, min(int(cfg.get("timeframe_min") or 1), 240))
         cfg["lots"] = max(1, int(cfg.get("lots") or 1))
         cfg["lot_size"] = get_lot_size(cfg["index"])
-        cfg["prev_close"] = round(float(cfg.get("prev_close") or 0.0), 2)
+        if "prev_close" in b:
+            cfg["prev_close"] = round(float(cfg.get("prev_close") or 0.0), 2)
+            cfg["manual_prev_close_override"] = False
         cfg["ref_line"] = round(float(cfg.get("ref_line") or 0.0), 2)
         cfg["target_profit"] = round(abs(float(cfg.get("target_profit") or 0.0)), 2)
         cfg["max_loss"] = round(abs(float(cfg.get("max_loss") or 0.0)), 2)
@@ -1827,7 +1855,7 @@ def api_ctrl(cmd):
 def api_bt():
     try:
         b = request.get_json(force=True) or {}
-        tf_min = max(1, min(int(b.get("timeframe_min") or cfg.get("timeframe_min") or 5), 240))
+        tf_min = max(1, min(int(b.get("timeframe_min") or cfg.get("timeframe_min") or 1), 240))
         deduct_charges = bool(b.get("deduct_charges", False))
         idx = norm_idx(b.get("index") or cfg["index"])
         exch_code = "BSE" if idx == "SENSEX" else "NSE"
