@@ -515,6 +515,7 @@ async function loadStatus(forceHydrate = false) {
     $("bTok").textContent = "TOKEN: " + (s.token_status || "UNVERIFIED");
     $("bTok").className = "badge " + (s.token_status === "VALID" ? "b-green" : "b-red");
     $("kPnl").textContent = "₹" + Number(s.total_pnl || 0).toFixed(2);
+    applyPnlColor($("kPnl"), s.total_pnl);
     $("kPnlSub").textContent = `Realized ₹${Number(s.realized_pnl || 0).toFixed(2)} | Unrealized ₹${Number(s.unrealized_pnl || 0).toFixed(2)}`;
     $("kPos").textContent = s.position ? s.active_contract : "FLAT";
     $("kPosSub").textContent = `${s.position || "--"} | Entry ${Number(s.entry_price || 0).toFixed(2)} | LTP ${Number(s.current_option_ltp || 0).toFixed(2)}`;
@@ -703,6 +704,15 @@ async function loadJournal() {
 
 loadStatus(true);
 setInterval(() => loadStatus(false), 5000);
+
+function applyPnlColor(el, val){
+  if(!el) return;
+  const n = Number(val || 0);
+  el.classList.remove('pos-g','pos-r');
+  if(n > 0){ el.classList.add('pos-g'); el.style.color = '#16a34a'; }
+  else if(n < 0){ el.classList.add('pos-r'); el.style.color = '#dc2626'; }
+  else { el.style.color = ''; }
+}
 </script>
 </body>
 </html>
