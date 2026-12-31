@@ -592,8 +592,8 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
             return True, oid
         err_code = ""
         errs = body.get("errors")
-        if isinstance(errs, list) and errs:
-        err_code = str((errs[0] or {}).get("errorCode") or (errs[0] or {}).get("error_code") or "").strip()
+                if isinstance(errs, list) and errs:
+            err_code = str((errs[0] or {}).get("errorCode") or (errs[0] or {}).get("error_code") or "").strip()
         err_msg = body.get("message") or f"HTTP {resp.status_code}"
         detail = f"{transaction_type} HTTP {resp.status_code}" + (f" [{err_code}]" if err_code else "") + f" {err_msg}"
         if resp.status_code == 403:
