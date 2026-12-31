@@ -440,7 +440,6 @@ def fetch_broker_margin(token=None, force=False):
     return st.get("broker_margin", 0.0)
 
 
-
 def _sync_market_snapshot_on_verify(token, resolve_keys_too=True):
     tok = (token or cfg.get("upstox_access_token") or "").strip()
     if not tok:
@@ -460,9 +459,6 @@ def _sync_market_snapshot_on_verify(token, resolve_keys_too=True):
                 prev_c = round(float(d_cs[-1]["close"]), 2)
                 with _state_lock:
                     st["prev_day_close"] = prev_c
-                    # Only auto-seed cfg["prev_close"] if user hasn't manually set it yet
-                    if True:
-                        cfg["prev_close"] = prev_c
                     cfg["prev_close"] = prev_c
                     st["fixed_strike"] = get_rounded_strike(prev_c, idx)
             refresh_current_day_chart(force=True, update_ref=not bool(cfg.get("manual_locked")))
@@ -496,7 +492,6 @@ def validate_upstox_token(token):
             uname = data.get("user_name") or data.get("user_id") or "Verified"
             st["token_status"] = "VALID"
             st["token_user"] = str(uname)
-            # Fetch margin in background so Verify Token returns INSTANTLY
             threading.Thread(target=_sync_market_snapshot_on_verify, args=(tok, True), daemon=True).start()
             m_val = st.get("broker_margin", 0.0)
             msg = f"VALID ({uname}) | Margin syncing..."
@@ -579,24 +574,8 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
         err_msg = f"MISSING_TOKEN_OR_{side_side}_KEY"
         record_today_event("ORDER_FAILED", side_side, None, None, None, err_msg)
         return False, err_msg
-    payload = {
-        "quantity": int(qty),
-        "product": "I",
-        "validity": "DAY",
-        "price": 0,
-        "tag": "FLIPCORE",
-        "instrument_token": inst_key,
-        "order_type": "MARKET",
-        "transaction_type": transaction_type,
-        "disclosed_quantity": 0,
-        "trigger_price": 0,
-        "is_amo": False,
-    }
-    headers = {
-        "Authorization": f"Bearer {tok}",
-        "Accept": "application/json",
-        "Content-Type": "application/json",
-    }
+    payload = {"quantity": int(qty), "product": "I", "validity": "DAY", "price": 0, "tag": "FLIPCORE", "instrument_token": inst_key, "order_type": "MARKET", "transaction_type": transaction_type, "disclosed_quantity": 0, "trigger_price": 0, "is_amo": False}
+    headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json", "Content-Type": "application/json"}
     try:
         resp = _http_session.post("https://api.upstox.com/v2/order/place", json=payload, headers=headers, timeout=5)
         body = resp.json() if resp.content else {}
@@ -629,8 +608,6 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
     except Exception as e:
         record_today_event("ORDER_FAILED", side_side, None, None, None, f"{transaction_type} {e}")
         return False, str(e)
-
-
 def _load_instruments(idx):
     idx = norm_idx(idx)
     url = INST_URLS[idx]
@@ -772,7 +749,6 @@ def _resample_from_0915(candles, tf_min):
     return grouped
 
 
-
 def _is_candle_closed(bar_time_s, tf_min, now_dt=None):
     dt = now_dt or ist_now()
     start_m = 9 * 60 + 15
@@ -781,6 +757,7 @@ def _is_candle_closed(bar_time_s, tf_min, now_dt=None):
     end_m = bar_m + tf
     cur_m = dt.hour * 60 + dt.minute
     return cur_m >= end_m
+
 
 def _compute_signals(candles, ref_price, buffer_pts=0.0):
     sigs = []
@@ -897,8 +874,7 @@ def refresh_current_day_chart(force=False, update_ref=False):
         if prev_days:
             prev_c = round(float(prev_days[-1]["close"]), 2)
             st["prev_day_close"] = prev_c
-            if True:
-                cfg["prev_close"] = prev_c
+            cfg["prev_close"] = prev_c
             basis_px = float(cfg.get("prev_close") or prev_c)
             st["fixed_strike"] = get_rounded_strike(basis_px, idx)
 
@@ -912,7 +888,6 @@ def refresh_current_day_chart(force=False, update_ref=False):
     display_date = today_s
     is_fallback_session = False
 
-    # If today has no intraday candles (weekend / holiday / market closed), fall back to last trading session
     if not res_bars and tok and idx_key:
         hist_1m = fetch_upstox_historical(idx_key, unit="minutes", interval="1", days=10, token=tok)
         by_day = {}
@@ -959,7 +934,6 @@ def refresh_current_day_chart(force=False, update_ref=False):
     prev_c_disp = float(cfg.get("prev_close") or st.get("prev_day_close") or 0.0)
     sigs = _compute_signals(res_bars, active_ref, buf_pts)
 
-    # Overlay today's executed trade markers onto chart signals if on current day
     if not is_fallback_session and (st.get("today_trades") or []):
         bar_times = {c["time"] for c in res_bars}
         seen_keys = {(s["time"], s["side"], s.get("tag", "")) for s in sigs}
@@ -985,6 +959,7 @@ def refresh_current_day_chart(force=False, update_ref=False):
         st["chart_signals"] = sigs
         prefix = f"Last Session {display_date} (Prev/Weekend)" if is_fallback_session else f"Session {display_date}"
         st["key_basis_note"] = f"{prefix} | {tf_min}m 1st Close {first_close:.2f} | Ref {active_ref:.2f} | Prev Close {prev_c_disp:.2f} | Strike {st.get('fixed_strike', 0)} | Expiry {exp_lbl}"
+
 
 def compute_trail_sl(entry_px, peak_px, cur_sl_px, init_sl_pts, step_pts):
     entry_px = float(entry_px)
@@ -1075,19 +1050,16 @@ def _replay_missed_session_today(today_s, now_dt):
     exp_s = cfg.get("active_expiry") or st.get("active_expiry") or ""
     if not (idx_key and ce_k and pe_k):
         return False
-
     idx_1m = fetch_today_intraday_1m(idx_key, tok)
     cs = _resample_from_0915(idx_1m, tf_min)
     if len(cs) < 3:
         return False
-
     ce_1m = fetch_today_intraday_1m(ce_k, tok)
     pe_1m = fetch_today_intraday_1m(pe_k, tok)
     ce_by_tm, ce_ord = _build_option_bar_lookup(ce_1m, tf_min)
     pe_by_tm, pe_ord = _build_option_bar_lookup(pe_1m, tf_min)
     if not (ce_ord and pe_ord):
         return False
-
     use_1st = not bool(cfg.get("manual_locked")) or float(cfg.get("ref_line") or 0.0) <= 0
     ref_d = round(float(cs[0]["close"]), 2) if use_1st else round(float(cfg.get("ref_line")), 2)
     qty = max(1, int(cfg.get("lots") or 1)) * get_lot_size(idx_now)
@@ -1141,7 +1113,6 @@ def _replay_missed_session_today(today_s, now_dt):
                 trail_sl = compute_trail_sl(ent, peak_px, 0.0, init_sl_pts, trail_step_pts)
                 new_c = format_contract_name(idx_now, exp_s, fixed_st, nxt)
                 record_today_event("ENTRY", new_c, ent, None, None, f"Replay #{flips_cnt} ({tf_min}m)", event_time=f"{tm_s}:00")
-
         if pos:
             cur_by_tm, cur_ord = _leg_book(pos)
             cur_bar = _get_leg_bar(tm_s, cur_by_tm, cur_ord)
@@ -1183,7 +1154,6 @@ def _replay_missed_session_today(today_s, now_dt):
                         realized_day = round(realized_day + leg_pnl, 2)
                         record_today_event("SL_EXIT", c_name, ent, trail_sl, leg_pnl, "Replay Trail SL", event_time=f"{tm_s}:00")
                         pos, trail_sl, peak_px = None, 0.0, 0.0
-
         if flips_cnt < max_flips:
             if sp_c > (ref_d + buf_pts) and side_i != 1:
                 pending = "CE"
@@ -1200,7 +1170,6 @@ def _replay_missed_session_today(today_s, now_dt):
         st["last_evaluated_bar"] = last_bar_id
         st["pending_side"] = pending
         st["pending_bar_id"] = last_bar_id if pending else ""
-
         if locked:
             st["position"] = None
             st["active_contract"] = ""
@@ -1233,8 +1202,6 @@ def _replay_missed_session_today(today_s, now_dt):
 
 
 def step_engine_if_due():
-    """Non-blocking guard: uses _engine_lock.acquire(blocking=False) so API routes
-    like /api/verify-token and /api/config NEVER wait on Upstox HTTP calls!"""
     if not _engine_lock.acquire(blocking=False):
         return
     global _last_zero_flips_warn_ts
@@ -1264,12 +1231,10 @@ def step_engine_if_due():
                     st["running"] = False
             elif not st.get("active_session_date"):
                 st["active_session_date"] = today_s
-
             if float(cfg.get("prev_close") or 0.0) > 0:
                 new_st = get_rounded_strike(cfg.get("prev_close"), cfg.get("index"))
                 if new_st != st.get("fixed_strike") and st.get("position") is None:
                     st["fixed_strike"] = new_st
-
             should_engage = mkt_open and (st.get("armed") or st.get("armed_date") == today_s) and not st.get("stopped_for_day") and not st.get("running")
             if should_engage:
                 st["armed"] = True
@@ -1342,7 +1307,6 @@ def step_engine_if_due():
             _record_live_1m_tick(today_s, live_spot)
         res_bars = st.get("chart_candles") or []
         latest_bar_id = f"{res_bars[-1]['date']} {res_bars[-1]['time']}" if res_bars else ""
-        latest_bar_close = float(res_bars[-1]["close"]) if res_bars else live_spot
         qty = max(1, int(cfg["lots"])) * get_lot_size(idx_now)
         init_sl_pts = abs(float(cfg.get("init_sl_pts") or 0.0))
         trail_step_pts = abs(float(cfg.get("trail_step_pts") or 0.0))
@@ -1677,7 +1641,6 @@ start_background_worker()
 @app.route("/api/health")
 def api_health():
     start_background_worker()
-    # Run non-blocking engine trigger in a daemon thread so cron-job.org gets instant 200 OK
     threading.Thread(target=step_engine_if_due, daemon=True).start()
     return jsonify({
         "ok": True,
@@ -1700,6 +1663,35 @@ def api_status():
         if float(st_out.get("prev_day_close") or 0.0) <= 0 and float(cfg.get("prev_close") or 0.0) > 0:
             st_out["prev_day_close"] = float(cfg["prev_close"])
         return jsonify({"config": cfg, "state": st_out, "lot_sizes": LOT_SIZES})
+
+
+@app.route("/api/chart")
+def api_chart():
+    threading.Thread(target=step_engine_if_due, daemon=True).start()
+    with _state_lock:
+        raw_candles = st.get("chart_candles") or []
+        candles = []
+        for c in raw_candles:
+            try:
+                dt_obj = datetime.strptime(f"{c['date']} {c['time']}", "%Y-%m-%d %H:%M")
+                ts_sec = int((dt_obj - timedelta(hours=5, minutes=30) - datetime(1970, 1, 1)).total_seconds())
+                candles.append({
+                    "time": ts_sec,
+                    "open": float(c["open"]),
+                    "high": float(c["high"]),
+                    "low": float(c["low"]),
+                    "close": float(c["close"]),
+                })
+            except Exception:
+                continue
+        return jsonify({
+            "ok": True,
+            "chart_date": st.get("chart_date") or "",
+            "ref_line": float(cfg.get("ref_line") or st.get("first_candle_close") or 0.0),
+            "spot": float(st.get("index_ltp") or 0.0),
+            "candles": candles,
+            "signals": st.get("chart_signals") or [],
+        })
 
 
 @app.route("/api/credentials-lock", methods=["POST"])
@@ -1819,7 +1811,6 @@ def api_cfg():
         cfg["max_flips_per_day"] = max(0, min(int(cfg.get("max_flips_per_day") or 0), 50))
         st["fixed_strike"] = get_rounded_strike(cfg["prev_close"], cfg["index"])
         resp_cfg = dict(cfg)
-    # Persist asynchronously so Save Settings responds in < 50ms!
     threading.Thread(target=persist_daily_session, kwargs={"save_snap": True}, daemon=True).start()
     return jsonify({"status": "ok", "config": resp_cfg, "lot_size": resp_cfg["lot_size"], "ce_instrument_key": resp_cfg["ce_instrument_key"], "pe_instrument_key": resp_cfg["pe_instrument_key"], "strike": st["fixed_strike"], "expiry": resp_cfg.get("active_expiry", ""), "broker_margin": st.get("broker_margin"), "token_status": st["token_status"]})
 
