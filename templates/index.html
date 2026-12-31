@@ -1,586 +1,485 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FlipCore</title>
-  <script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
-  <style>
-    :root {
-      --bg: #070b12;
-      --card: #0e1624;
-      --card-2: #121c2e;
-      --border: #1f2d46;
-      --text: #e2e8f0;
-      --muted: #94a3b8;
-      --green: #16a34a;
-      --green-bg: rgba(22, 163, 74, 0.16);
-      --red: #dc2626;
-      --red-bg: rgba(220, 38, 38, 0.16);
-      --blue: #2563eb;
-      --amber: #f59e0b;
-      --cyan: #38bdf8;
-    }
-    * { box-sizing: border-box; }
-    body {
-      margin: 0;
-      background: var(--bg);
-      color: var(--text);
-      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
-      padding: 12px;
-    }
-    .wrap { max-width: 980px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px;
-    }
-    .top-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
-    .brand { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-    .brand h1 { margin: 0; font-size: 20px; font-weight: 700; }
-    .pill {
-      font-size: 11px; font-weight: 700; padding: 4px 9px; border-radius: 999px;
-      background: var(--card-2); border: 1px solid var(--border); color: var(--text);
-    }
-    .pill.ok { background: var(--green-bg); color: #4ade80; border-color: rgba(74, 222, 128, 0.35); }
-    .pill.warn { background: rgba(245, 158, 11, 0.16); color: #fbbf24; border-color: rgba(251, 191, 36, 0.35); }
-    .pill.err { background: var(--red-bg); color: #f87171; border-color: rgba(248, 113, 113, 0.35); }
-    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
-    button {
-      border: 1px solid var(--border); border-radius: 10px; padding: 9px 13px;
-      font-size: 13px; font-weight: 600; cursor: pointer; color: var(--text); background: var(--card-2);
-    }
-    button.primary { background: var(--green); border-color: var(--green); color: #fff; }
-    button.danger { background: var(--red); border-color: var(--red); color: #fff; }
-    button.info { background: var(--blue); border-color: var(--blue); color: #fff; }
-    button.active-tab { background: var(--blue); border-color: #60a5fa; color: #fff; }
-    .sub-note { font-size: 12px; color: var(--muted); background: var(--card-2); border-radius: 10px; padding: 9px 11px; }
-    .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-    .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
-    @media (max-width: 640px) {
-      .grid-2, .grid-3 { grid-template-columns: 1fr; }
-    }
-    .kpi-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
-    .kpi-val { font-size: 24px; font-weight: 700; margin-top: 4px; }
-    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
-    .tabs { display: flex; flex-wrap: wrap; gap: 8px; }
-    .chart-meta { font-size: 12px; color: var(--muted); margin-bottom: 8px; line-height: 1.45; }
-    .chart-stage {
-      position: relative; width: 100%; height: 350px;
-      background: #0b0f17; border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
-    }
-    #flipcore-chart-wrap { width: 100%; height: 100%; }
-    .ref-floating-badge {
-      position: absolute; left: 10px; top: 10px; z-index: 15; pointer-events: none;
-      background: rgba(11, 15, 23, 0.92); border: 1px solid var(--amber); color: #fbbf24;
-      font-size: 12px; font-weight: 700; padding: 4px 9px; border-radius: 7px;
-      box-shadow: 0 2px 8px rgba(0,0,0,0.45);
-    }
-    .spot-floating-badge {
-      position: absolute; left: 10px; top: 42px; z-index: 15; pointer-events: none;
-      background: rgba(11, 15, 23, 0.92); border: 1px solid var(--cyan); color: #7dd3fc;
-      font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 7px;
-    }
-    .section-title { font-size: 14px; font-weight: 700; margin: 0 0 8px; }
-    .log-box {
-      background: #070b12; border: 1px solid var(--border); border-radius: 10px;
-      padding: 10px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
-      font-size: 12px; color: #cbd5e1; max-height: 180px; overflow-y: auto; white-space: pre-wrap;
-    }
-    table { width: 100%; border-collapse: collapse; font-size: 12px; }
-    th, td { border-bottom: 1px solid var(--border); padding: 7px 6px; text-align: left; }
-    th { color: var(--muted); font-weight: 600; }
-    .field { display: flex; flex-direction: column; gap: 4px; }
-    .field label { font-size: 12px; color: var(--muted); }
-    .field input, .field select {
-      background: #070b12; border: 1px solid var(--border); border-radius: 9px;
-      color: var(--text); padding: 8px 10px; font-size: 13px;
-    }
-    .hidden { display: none; }
-  </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>FlipCore</title>
+<script src="https://unpkg.com/lightweight-charts@4.1.1/dist/lightweight-charts.standalone.production.js"></script>
+<style>
+  :root {
+    --bg: #0c121e; --card: #141e30; --border: #25344f; --text: #e6eefc; --muted: #8ea3c7;
+    --green: #16a34a; --red: #dc2626; --blue: #2563eb; --amber: #d97706;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: var(--bg); color: var(--text); font-size: 13px; }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 10px; }
+  .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  .badge { padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; display: inline-block; }
+  .b-green { background: #14532d; color: #86efac; }
+  .b-red { background: #7f1d1d; color: #fca5a5; }
+  .b-blue { background: #1e3a8a; color: #93c5fd; }
+  .b-amber { background: #78350f; color: #fcd34d; }
+  .b-gray { background: #1f2937; color: #cbd5e1; }
+  button { border: none; border-radius: 7px; padding: 8px 12px; font-weight: 700; color: #fff; cursor: pointer; font-size: 12px; }
+  button:disabled { opacity: 0.55; cursor: not-allowed; }
+  .btn-green { background: var(--green); }
+  .btn-red { background: var(--red); }
+  .btn-blue { background: var(--blue); }
+  .btn-gray { background: #334155; }
+  .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+  .tab-btn { background: #1e293b; color: var(--text); border: 1px solid var(--border); }
+  .tab-btn.active { background: var(--blue); border-color: var(--blue); }
+  .kpi-title { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }
+  .kpi-val { font-size: 20px; font-weight: 800; margin: 4px 0; }
+  .kpi-sub { font-size: 11px; color: var(--muted); }
+  label { display: block; font-size: 11px; color: var(--muted); margin-bottom: 3px; }
+  input, select { width: 100%; background: #0b1322; color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 7px 8px; font-size: 12px; }
+  .msg { padding: 8px 10px; border-radius: 7px; background: #0f172a; border: 1px solid var(--border); font-size: 12px; margin-bottom: 10px; }
+  .hidden { display: none; }
+  .table-wrap { width: 100%; overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; min-width: 520px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 6px 6px; text-align: left; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
+  tr.bt-row { cursor: pointer; }
+  tr.bt-row:hover { background: #1a2942; }
+  tr.bt-row.selected { background: #1e3a8a55; outline: 1px solid #3b82f6; }
+  .pos-g { color: #4ade80; font-weight: 700; }
+  .pos-r { color: #f87171; font-weight: 700; }
+  .log-box { max-height: 200px; overflow-y: auto; font-family: monospace; font-size: 11px; background: #090f1a; padding: 8px; border-radius: 6px; border: 1px solid var(--border); }
+  .chart-box { position: relative; width: 100%; height: 310px; background: #090f1a; border: 1px solid var(--border); border-radius: 8px; padding: 0; margin-bottom: 10px; overflow: hidden; }
+  .tv-mount { width: 100%; height: 100%; }
+  .ref-overlay-badge {
+    position: absolute; left: 10px; top: 10px; z-index: 20; pointer-events: none;
+    background: rgba(11, 19, 34, 0.94); border: 1px solid #f59e0b; color: #fbbf24;
+    font-size: 11.5px; font-weight: 800; padding: 3px 8px; border-radius: 6px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+  .spot-overlay-badge {
+    position: absolute; left: 10px; top: 38px; z-index: 20; pointer-events: none;
+    background: rgba(11, 19, 34, 0.92); border: 1px solid #38bdf8; color: #7dd3fc;
+    font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 6px;
+  }
+  .mini-kpi { background: #0b1322; border: 1px solid var(--border); border-radius: 7px; padding: 8px; }
+  .mini-kpi .l { font-size: 10px; color: var(--muted); text-transform: uppercase; }
+  .mini-kpi .v { font-size: 14px; font-weight: 800; margin-top: 2px; }
+</style>
 </head>
 <body>
-  <div class="wrap">
-    <!-- Header & Controls -->
-    <div class="card">
-      <div class="top-head">
-        <div class="brand">
-          <h1>FlipCore</h1>
-          <span class="pill" id="pill-mode">PAPER</span>
-          <span class="pill" id="pill-mkt">CLOSED</span>
-          <span class="pill" id="pill-run">IDLE</span>
-        </div>
-        <div class="brand">
-          <span class="pill warn" id="pill-token">TOKEN: UNVERIFIED</span>
-          <span class="pill" id="pill-ka">KEEPALIVE 1M</span>
-        </div>
+<div class="wrap">
+  <div class="card">
+    <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+      <div class="row">
+        <strong style="font-size:17px;">FlipCore</strong>
+        <span id="bMode" class="badge b-green">PAPER</span>
+        <span id="bMkt" class="badge b-gray">--</span>
+        <span id="bRun" class="badge b-gray">IDLE</span>
       </div>
-      <div class="btn-row">
-        <button class="primary" onclick="sendControl('start')">START BOT (ARM ONCE)</button>
-        <button class="danger" onclick="sendControl('stop')">STOP &amp; EXIT</button>
-        <button onclick="sendControl('reset')">RESET DAY</button>
-        <button class="info" onclick="refreshAll(true)">REFRESH</button>
-      </div>
-      <div class="sub-note" id="banner-note">
-        Ready. Token verify / Backtest can run anytime; 05:00 AM+ Arm Once auto-trades at 09:15 on trading days.
+      <div class="row">
+        <span id="bTok" class="badge b-red">TOKEN: UNVERIFIED</span>
+        <span class="badge b-green">KEEPALIVE 1M</span>
       </div>
     </div>
-
-    <!-- KPI Grid -->
-    <div class="grid-2">
-      <div class="card">
-        <div class="kpi-label">Total P&amp;L</div>
-        <div class="kpi-val" id="kpi-pnl">₹0.00</div>
-        <div class="kpi-sub" id="kpi-pnl-sub">Realized ₹0.00 | Unrealized ₹0.00</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Active Position</div>
-        <div class="kpi-val" id="kpi-pos">FLAT</div>
-        <div class="kpi-sub" id="kpi-pos-sub">- | Entry 0.00 | LTP 0.00</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Spot / Ref Line</div>
-        <div class="kpi-val" id="kpi-spot">0.00</div>
-        <div class="kpi-sub" id="kpi-ref-sub">Ref 0.00 | Strike 0</div>
-      </div>
-      <div class="card">
-        <div class="kpi-label">Flips Today</div>
-        <div class="kpi-val" id="kpi-flips">0</div>
-        <div class="kpi-sub" id="kpi-exp-sub">Expiry: --</div>
-      </div>
-    </div>
-
-    <!-- Broker Margin -->
-    <div class="card">
-      <div class="kpi-label">Broker Margin</div>
-      <div class="kpi-val" id="kpi-margin">₹0.00</div>
-      <div class="kpi-sub" id="kpi-user">User: --</div>
-    </div>
-
-    <!-- Navigation Tabs -->
-    <div class="tabs">
-      <button id="tab-chart" class="active-tab" onclick="switchTab('chart')">Live Chart &amp; Controls</button>
-      <button id="tab-settings" onclick="switchTab('settings')">Settings &amp; Auth</button>
-      <button id="tab-backtest" onclick="switchTab('backtest')">Backtest &amp; Monthly Report</button>
-      <button id="tab-journal" onclick="switchTab('journal')">Paper / Live Journal</button>
-    </div>
-
-    <!-- Tab 1: Live Chart -->
-    <div id="view-chart" class="card">
-      <div class="top-head">
-        <div class="section-title">Live Chart (Ref Line &amp; CE/PE Flip Signals)</div>
-        <span class="pill ok" id="pill-live-chart">LIVE</span>
-      </div>
-      <div class="chart-meta" id="chart-meta">Session -- | Ref -- | Strike --</div>
-      <div class="chart-stage">
-        <div class="ref-floating-badge" id="ref-badge">REF --</div>
-        <div class="spot-floating-badge" id="spot-badge">SPOT --</div>
-        <div id="flipcore-chart-wrap"></div>
-      </div>
-    </div>
-
-    <!-- Tab 2: Settings & Auth -->
-    <div id="view-settings" class="card hidden">
-      <div class="section-title">Settings &amp; Upstox Auth</div>
-      <div class="grid-3">
-        <div class="field">
-          <label>Mode</label>
-          <select id="cfg-mode">
-            <option value="PAPER">PAPER</option>
-            <option value="LIVE">LIVE</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Index</label>
-          <select id="cfg-index">
-            <option value="NIFTY">NIFTY</option>
-            <option value="BANKNIFTY">BANKNIFTY</option>
-            <option value="SENSEX">SENSEX</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>Timeframe (min)</label>
-          <input id="cfg-tf" type="number" value="5" min="1" max="240" />
-        </div>
-        <div class="field">
-          <label>Lots</label>
-          <input id="cfg-lots" type="number" value="1" min="1" />
-        </div>
-        <div class="field">
-          <label>Max Flips / Day</label>
-          <input id="cfg-flips" type="number" value="3" min="0" />
-        </div>
-        <div class="field">
-          <label>Manual Ref Line</label>
-          <input id="cfg-ref" type="number" step="0.05" value="0" />
-        </div>
-      </div>
-      <div class="grid-2" style="margin-top:10px;">
-        <div class="field">
-          <label>Upstox API Key</label>
-          <input id="cfg-api-key" type="text" placeholder="API Key" />
-        </div>
-        <div class="field">
-          <label>Upstox API Secret</label>
-          <input id="cfg-api-secret" type="password" placeholder="API Secret" />
-        </div>
-      </div>
-      <div class="field" style="margin-top:10px;">
-        <label>Upstox Access Token</label>
-        <input id="cfg-token" type="password" placeholder="Bearer Access Token" />
-      </div>
-      <div class="btn-row" style="margin-top:12px;">
-        <button class="info" onclick="verifyToken()">VERIFY TOKEN</button>
-        <button class="primary" onclick="saveSettings()">SAVE SETTINGS</button>
-        <button onclick="resolveKeys()">RESOLVE KEYS</button>
-      </div>
-      <div class="sub-note" id="verify-msg">Token status: UNVERIFIED</div>
-    </div>
-
-    <!-- Tab 3: Backtest -->
-    <div id="view-backtest" class="card hidden">
-      <div class="section-title">Backtest &amp; Monthly Report</div>
-      <div class="grid-3">
-        <div class="field">
-          <label>Days</label>
-          <input id="bt-days" type="number" value="20" min="1" max="365" />
-        </div>
-        <div class="field">
-          <label>Timeframe (min)</label>
-          <input id="bt-tf" type="number" value="5" min="1" max="240" />
-        </div>
-        <div class="field">
-          <label>Deduct Charges</label>
-          <select id="bt-charges">
-            <option value="false">No</option>
-            <option value="true">Yes</option>
-          </select>
-        </div>
-      </div>
-      <div class="btn-row" style="margin-top:10px;">
-        <button class="primary" onclick="runBacktest()">RUN BACKTEST</button>
-      </div>
-      <div class="sub-note" id="bt-summary">No backtest run yet.</div>
-    </div>
-
-    <!-- Tab 4: Journal -->
-    <div id="view-journal" class="card hidden">
-      <div class="section-title">Paper / Live Journal</div>
-      <div class="btn-row">
-        <button class="info" onclick="loadJournal('PAPER')">LOAD PAPER</button>
-        <button onclick="loadJournal('LIVE')">LOAD LIVE</button>
-      </div>
-      <div id="journal-out" class="sub-note">Click Load to fetch DB journal.</div>
-    </div>
-
-    <!-- Today's Logs -->
-    <div class="card">
-      <div class="section-title">Today's Logs</div>
-      <div class="log-box" id="logs-box">No logs yet.</div>
-    </div>
-
-    <!-- Today's Trades -->
-    <div class="card">
-      <div class="section-title">Today's Trades</div>
-      <table>
-        <thead>
-          <tr>
-            <th>Time</th>
-            <th>Action</th>
-            <th>Contract / Strike</th>
-            <th>Entry</th>
-            <th>Exit</th>
-            <th>P&amp;L</th>
-            <th>Note</th>
-          </tr>
-        </thead>
-        <tbody id="trades-tbody">
-          <tr><td colspan="7" style="color:var(--muted);">No trades yet.</td></tr>
-        </tbody>
-      </table>
+    <div class="row">
+      <button class="btn-green" onclick="ctrl('start')">START BOT (ARM ONCE)</button>
+      <button class="btn-red" onclick="ctrl('stop')">STOP &amp; EXIT</button>
+      <button class="btn-gray" onclick="ctrl('reset')">RESET DAY</button>
+      <button class="btn-blue" onclick="loadStatus(true)">REFRESH</button>
     </div>
   </div>
 
-  <script>
-    const chartEl = document.getElementById("flipcore-chart-wrap");
-    const refBadge = document.getElementById("ref-badge");
-    const spotBadge = document.getElementById("spot-badge");
+  <div id="statusMsg" class="msg">Ready. Token verify / Backtest can run anytime; 05:00 AM+ Arm Once auto-trades at 09:15 on trading days.</div>
 
-    const chart = LightweightCharts.createChart(chartEl, {
-      width: chartEl.clientWidth || 360,
-      height: chartEl.clientHeight || 350,
-      layout: { background: { color: "#0b0f17" }, textColor: "#cbd5e1" },
-      grid: { vertLines: { color: "#1e293b" }, horzLines: { color: "#1e293b" } },
-      rightPriceScale: { borderColor: "#334155", visible: true },
-      timeScale: { borderColor: "#334155", timeVisible: true, secondsVisible: false },
-      crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+  <div class="grid-2">
+    <div class="card"><div class="kpi-title">TOTAL P&amp;L</div><div id="kPnl" class="kpi-val">₹0.00</div><div id="kPnlSub" class="kpi-sub">Realized ₹0.00 | Unrealized ₹0.00</div></div>
+    <div class="card"><div class="kpi-title">ACTIVE POSITION</div><div id="kPos" class="kpi-val">FLAT</div><div id="kPosSub" class="kpi-sub">-- | Entry -- | LTP --</div></div>
+    <div class="card"><div class="kpi-title">SPOT / REF LINE</div><div id="kSpot" class="kpi-val">--</div><div id="kSpotSub" class="kpi-sub">Ref 0.00 | Strike 0</div></div>
+    <div class="card"><div class="kpi-title">FLIPS TODAY</div><div id="kFlips" class="kpi-val">0</div><div id="kFlipsSub" class="kpi-sub">Expiry: --</div></div>
+    <div class="card" style="grid-column: span 2;"><div class="kpi-title">BROKER MARGIN</div><div id="kMargin" class="kpi-val">₹0.00</div><div id="kUser" class="kpi-sub">User: --</div></div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab-btn active" onclick="showTab('live', this)">Live Chart &amp; Controls</button>
+    <button class="tab-btn" onclick="showTab('settings', this)">Settings &amp; Auth</button>
+    <button class="tab-btn" onclick="showTab('bt', this)">Backtest &amp; Monthly Report</button>
+    <button class="tab-btn" onclick="showTab('journal', this)">Paper / Live Journal</button>
+  </div>
+
+  <div id="tab-live" class="card">
+    <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+      <div class="row"><strong id="chartTitle">Live Chart (Ref Line &amp; CE/PE Flip Signals)</strong><span id="chartModeBadge" class="badge b-blue">LIVE</span></div>
+      <div class="row"><span id="chartBasis" class="kpi-sub">Waiting for candles...</span><button id="btnBackLive" class="btn-gray hidden" onclick="backToLiveChart()">BACK TO LIVE</button></div>
+    </div>
+    <div class="chart-box">
+      <div id="liveRefBadge" class="ref-overlay-badge">REF --</div>
+      <div id="liveSpotBadge" class="spot-overlay-badge">SPOT --</div>
+      <div id="liveChart" class="tv-mount"></div>
+    </div>
+    <div style="font-weight:700; margin-bottom:6px;">Today's Logs</div>
+    <div id="logBox" class="log-box"></div>
+    <div style="font-weight:700; margin:10px 0 6px;">Today's Trades</div>
+    <div class="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>Contract / Strike</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Note</th></tr></thead><tbody id="todayTradesBody"></tbody></table></div>
+  </div>
+
+  <div id="tab-settings" class="card hidden">
+    <div class="row" style="justify-content:space-between; margin-bottom:10px;">
+      <strong>Upstox Token &amp; Auth + Strategy Settings</strong>
+      <div class="row"><button id="btnVerify" class="btn-blue" onclick="verifyToken()">VERIFY TOKEN</button><button id="btnSave" class="btn-green" onclick="saveSettings()">SAVE SETTINGS</button></div>
+    </div>
+    <div class="grid-2">
+      <div><label>Upstox API Key</label><input id="fApiKey" type="text"></div>
+      <div><label>Upstox API Secret</label><input id="fApiSecret" type="password"></div>
+      <div><label>Redirect URI</label><input id="fRedirect" type="text"></div>
+      <div><label>Access Token</label><input id="fToken" type="password"></div>
+      <div><label>Auth Code</label><input id="fCode" type="text" placeholder="Paste code"></div>
+      <div class="row" style="align-items:flex-end;"><button class="btn-gray" onclick="getAuthUrl()">GET AUTH CODE</button><button class="btn-blue" onclick="exchangeCode()">EXCHANGE</button></div>
+      <div><label>Mode</label><select id="fMode"><option value="PAPER">PAPER</option><option value="LIVE">LIVE</option></select></div>
+      <div><label>Index</label><select id="fIndex"><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option></select></div>
+      <div><label>Timeframe (min)</label><input id="fTf" type="number" value="5"></div>
+      <div><label>Lots</label><input id="fLots" type="number" value="1"></div>
+      <div><label>Prev Close</label><input id="fPrevClose" type="number" step="0.05"></div>
+      <div><label>Ref Line</label><input id="fRefLine" type="number" step="0.05"></div>
+      <div><label>Manual Lock Ref</label><select id="fManualLock"><option value="0">AUTO (1st Candle)</option><option value="1">MANUAL LOCKED</option></select></div>
+      <div><label>Flip Buffer (pts)</label><input id="fBuf" type="number" step="0.05"></div>
+      <div><label>Max Flips / Day</label><input id="fMaxFlips" type="number"></div>
+      <div><label>Target Profit (₹)</label><input id="fTgt" type="number" step="1"></div>
+      <div><label>Max Loss (₹)</label><input id="fMaxLoss" type="number" step="1"></div>
+      <div><label>Init SL (pts)</label><input id="fInitSl" type="number" step="0.05"></div>
+      <div><label>Trail Step (pts)</label><input id="fTrailStep" type="number" step="0.05"></div>
+      <div><label>Trail Active After (₹)</label><input id="fTrailAfter" type="number" step="1"></div>
+      <div><label>Trail Profit Step (₹)</label><input id="fTrailProfitStep" type="number" step="1"></div>
+      <div><label>Arm Time</label><input id="fArmTime" type="text" value="05:00"></div>
+      <div><label>Open Time</label><input id="fOpenTime" type="text" value="09:15"></div>
+      <div><label>Close Time</label><input id="fCloseTime" type="text" value="15:25"></div>
+    </div>
+    <div class="row" style="margin-top:10px;"><button class="btn-gray" onclick="resolveKeys()">RESOLVE CE/PE</button><span id="keyInfo" class="kpi-sub">CE: -- | PE: -- | Expiry: --</span></div>
+  </div>
+
+  <div id="tab-bt" class="card hidden">
+    <div class="row" style="margin-bottom:10px;">
+      <div style="width:90px;"><label>Days</label><input id="btDays" type="number" value="20"></div>
+      <label style="margin:14px 0 0 0;"><input id="btCharges" type="checkbox" style="width:auto;"> Deduct Charges</label>
+      <button id="btnBt" class="btn-blue" style="margin-top:14px;" onclick="runBacktest()">RUN BACKTEST</button>
+    </div>
+    <div id="btSummary" class="msg">Click Run Backtest to fetch historical data &amp; full trade-by-trade report.</div>
+    <div id="btSelectedBox" class="card hidden" style="background:#0b1322; border-color:#3b82f6;">
+      <div class="row" style="justify-content:space-between; margin-bottom:6px;">
+        <div><strong id="btSelTitle">Selected Date Chart</strong><span id="btSelMeta" class="kpi-sub" style="margin-left:8px;"></span></div>
+        <div class="row"><button class="btn-blue" onclick="openSelectedInLiveTab()">OPEN IN LIVE TAB</button><button class="btn-gray" onclick="clearSelectedDate()">CLEAR</button></div>
+      </div>
+      <div class="chart-box" style="margin-bottom:0; height:270px;">
+        <div id="btRefBadge" class="ref-overlay-badge">REF --</div>
+        <div id="btChart" class="tv-mount"></div>
+      </div>
+    </div>
+    <div id="btKpis" class="grid-3 hidden" style="margin-bottom:10px;">
+      <div class="mini-kpi"><div class="l">Overall PnL</div><div id="btPnl" class="v">₹0</div></div>
+      <div class="mini-kpi"><div class="l">Trades</div><div id="btTrades" class="v">0</div></div>
+      <div class="mini-kpi"><div class="l">Win / Loss Days</div><div id="btWL" class="v">0 / 0</div></div>
+      <div class="mini-kpi"><div class="l">Sharpe Ratio</div><div id="btSharpe" class="v">0</div></div>
+      <div class="mini-kpi"><div class="l">Expectancy</div><div id="btExp" class="v">₹0</div></div>
+      <div class="mini-kpi"><div class="l">Max Win / Loss</div><div id="btMax" class="v">₹0 / ₹0</div></div>
+    </div>
+    <div style="font-weight:700; margin:8px 0 4px;">Monthly Report</div>
+    <div class="table-wrap" style="margin-bottom:10px;"><table><thead><tr><th>Month</th><th>PnL</th><th>Cum PnL</th><th>Win Days</th><th>Loss Days</th><th>Trades</th></tr></thead><tbody id="btMonthlyBody"></tbody></table></div>
+    <div style="font-weight:700; margin:8px 0 4px;">Daily Summary</div>
+    <div class="table-wrap" style="margin-bottom:10px;"><table><thead><tr><th>Date</th><th>Strike</th><th>Expiry</th><th>Ref</th><th>Trades</th><th>PnL</th><th>Cum PnL</th><th>Reason</th></tr></thead><tbody id="btBody"></tbody></table></div>
+    <div style="font-weight:700; margin:8px 0 4px;"><span id="btTradeTitle">Backtest Trade Details</span><button id="btnShowAllTrades" class="btn-gray hidden" style="padding:3px 8px; font-size:10px; margin-left:8px;" onclick="clearSelectedDate()">SHOW ALL DATES</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Strike / Contract</th><th>Side</th><th>Entry Time</th><th>Entry Price</th><th>Exit Time</th><th>Exit Price</th><th>Trail SL</th><th>PnL</th><th>Reason</th></tr></thead><tbody id="btTradeBody"></tbody></table></div>
+  </div>
+
+  <div id="tab-journal" class="card hidden">
+    <div class="row" style="margin-bottom:8px;">
+      <select id="jMode" style="width:120px;"><option value="PAPER">PAPER</option><option value="LIVE">LIVE</option></select>
+      <button class="btn-blue" onclick="loadJournal()">LOAD JOURNAL</button>
+    </div>
+    <div id="jSummary" class="kpi-sub" style="margin-bottom:6px;"></div>
+    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Time</th><th>Action</th><th>Contract</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Note</th></tr></thead><tbody id="jBody"></tbody></table></div>
+  </div>
+</div>
+
+<script>
+const $ = id => document.getElementById(id);
+let _hydrated = false, _lastBtDaily = [], _selectedBtDate = null;
+let _liveChartCache = { candles: [], signals: [], refPrice: 0, spot: 0, dateStr: "", basis: "" };
+const _tvCharts = {};
+
+async function fetchTimeout(url, opts = {}, ms = 10000) {
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), ms);
+  try { return await fetch(url, { ...opts, signal: ctrl.signal }); } finally { clearTimeout(t); }
+}
+function setMsg(txt) { $("statusMsg").textContent = txt; }
+function fmtHms(t) {
+  const s = String(t || "").trim();
+  if (!s || s === "--") return "--";
+  const p = s.split(":");
+  if (p.length === 2) return `${p[0].padStart(2,"0")}:${p[1].padStart(2,"0")}:00`;
+  if (p.length === 3) return `${p[0].padStart(2,"0")}:${p[1].padStart(2,"0")}:${p[2].padStart(2,"0")}`;
+  return s;
+}
+function pnlClass(v) { const n = Number(v); return (isNaN(n) || n === 0) ? "" : (n > 0 ? "pos-g" : "pos-r"); }
+function applyPnlColor(el, val) {
+  if (!el) return;
+  const n = Number(val || 0);
+  el.classList.remove("pos-g", "pos-r");
+  if (n > 0) { el.classList.add("pos-g"); el.style.color = "#16a34a"; }
+  else if (n < 0) { el.classList.add("pos-r"); el.style.color = "#dc2626"; }
+  else { el.style.color = ""; }
+}
+function showTab(name, btn) {
+  ["live", "settings", "bt", "journal"].forEach(k => $("tab-" + k).classList.add("hidden"));
+  $("tab-" + name).classList.remove("hidden");
+  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+  if (btn) btn.classList.add("active");
+  if (name === "journal") loadJournal();
+  if (name === "live") renderActiveLiveTabChart();
+}
+function hydrateForm(c) {
+  $("fApiKey").value = c.upstox_api_key || ""; $("fApiSecret").value = c.upstox_api_secret || "";
+  $("fRedirect").value = c.upstox_redirect_uri || "https://127.0.0.1/callback"; $("fToken").value = c.upstox_access_token || "";
+  $("fMode").value = c.mode || "PAPER"; $("fIndex").value = c.index || "NIFTY";
+  $("fTf").value = c.timeframe_min ?? 5; $("fLots").value = c.lots ?? 1;
+  $("fPrevClose").value = c.prev_close ?? 0; $("fRefLine").value = c.ref_line ?? 0;
+  $("fManualLock").value = c.manual_locked ? "1" : "0"; $("fBuf").value = c.flip_buffer_pts ?? 0;
+  $("fMaxFlips").value = c.max_flips_per_day ?? 3; $("fTgt").value = c.target_profit ?? 0;
+  $("fMaxLoss").value = c.max_loss ?? 0; $("fInitSl").value = c.init_sl_pts ?? 0;
+  $("fTrailStep").value = c.trail_step_pts ?? 0; $("fTrailAfter").value = c.trail_active_after ?? 0;
+  $("fTrailProfitStep").value = c.trail_profit_step ?? 0; $("fArmTime").value = c.arm_time || "05:00";
+  $("fOpenTime").value = c.open_time || "09:15"; $("fCloseTime").value = c.close_time || "15:25";
+}
+
+function toIstUnixSec(dateStr, timeStr) {
+  if (typeof dateStr === "number") return dateStr;
+  const d = String(dateStr || "").trim();
+  const t = String(timeStr || "09:15").slice(0, 5);
+  const dp = d.split("-").map(Number);
+  const tp = t.split(":").map(Number);
+  if (dp.length !== 3 || !dp[0]) return 0;
+  return Math.floor(Date.UTC(dp[0], (dp[1] || 1) - 1, dp[2] || 1, tp[0] || 0, tp[1] || 0) / 1000) - (5 * 3600 + 30 * 60);
+}
+
+function getOrCreateTvChart(mountId, heightPx) {
+  const el = $(mountId);
+  if (!el || !window.LightweightCharts) return null;
+  if (_tvCharts[mountId]) {
+    const inst = _tvCharts[mountId];
+    inst.chart.applyOptions({ width: el.clientWidth || 360, height: heightPx });
+    return inst;
+  }
+  const chart = LightweightCharts.createChart(el, {
+    width: el.clientWidth || 360,
+    height: heightPx,
+    layout: { background: { color: "#090f1a" }, textColor: "#cbd5e1" },
+    grid: { vertLines: { color: "#18243a" }, horzLines: { color: "#18243a" } },
+    rightPriceScale: { borderColor: "#25344f", visible: true },
+    timeScale: { borderColor: "#25344f", timeVisible: true, secondsVisible: false },
+    crosshair: { mode: LightweightCharts.CrosshairMode.Normal },
+  });
+  const series = chart.addCandlestickSeries({
+    upColor: "#22c55e",
+    downColor: "#ef4444",
+    borderUpColor: "#22c55e",
+    borderDownColor: "#ef4444",
+    wickUpColor: "#22c55e",
+    wickDownColor: "#ef4444",
+    priceLineVisible: true,
+    lastValueVisible: true,
+  });
+  const inst = { chart, series, refLine: null, spotLine: null };
+  _tvCharts[mountId] = inst;
+  const ro = new ResizeObserver(() => {
+    chart.applyOptions({ width: el.clientWidth || 360, height: heightPx });
+  });
+  ro.observe(el);
+  return inst;
+}
+
+function renderLightweightChart(mountId, heightPx, candles, signals, refPrice, spotPrice, dateStr, refBadgeId, spotBadgeId) {
+  const refBadge = refBadgeId ? $(refBadgeId) : null;
+  const spotBadge = spotBadgeId ? $(spotBadgeId) : null;
+  const refNum = Number(refPrice || 0);
+  const spotNum = Number(spotPrice || (candles && candles.length ? candles[candles.length - 1].close : 0));
+
+  if (refBadge) refBadge.textContent = refNum > 0 ? `REF ${refNum.toFixed(2)}` : "REF --";
+  if (spotBadge) spotBadge.textContent = spotNum > 0 ? `SPOT ${spotNum.toFixed(2)}` : "SPOT --";
+
+  const inst = getOrCreateTvChart(mountId, heightPx);
+  if (!inst) return;
+  const { chart, series } = inst;
+
+  const formatted = (candles || []).map(c => ({
+    time: toIstUnixSec(c.date || dateStr, c.time),
+    open: Number(c.open),
+    high: Number(c.high),
+    low: Number(c.low),
+    close: Number(c.close),
+  })).filter(c => c.time > 0 && Number.isFinite(c.close));
+
+  formatted.sort((a, b) => a.time - b.time);
+  const dedup = [];
+  for (const bar of formatted) {
+    if (dedup.length && dedup[dedup.length - 1].time === bar.time) dedup[dedup.length - 1] = bar;
+    else dedup.push(bar);
+  }
+  series.setData(dedup);
+
+  if (inst.refLine) { series.removePriceLine(inst.refLine); inst.refLine = null; }
+  if (inst.spotLine) { series.removePriceLine(inst.spotLine); inst.spotLine = null; }
+
+  if (refNum > 0) {
+    inst.refLine = series.createPriceLine({
+      price: refNum,
+      color: "#f59e0b",
+      lineWidth: 2,
+      lineStyle: LightweightCharts.LineStyle.Dashed,
+      axisLabelVisible: true,
+      axisLabelColor: "#f59e0b",
+      axisLabelTextColor: "#090f1a",
+      title: `REF ${refNum.toFixed(2)}`,
     });
-
-    const candleSeries = chart.addCandlestickSeries({
-      upColor: "#16a34a",
-      downColor: "#dc2626",
-      borderUpColor: "#16a34a",
-      borderDownColor: "#dc2626",
-      wickUpColor: "#16a34a",
-      wickDownColor: "#dc2626",
-      priceLineVisible: true,
-      lastValueVisible: true,
+  }
+  if (spotNum > 0 && spotBadgeId) {
+    inst.spotLine = series.createPriceLine({
+      price: spotNum,
+      color: "#38bdf8",
+      lineWidth: 1,
+      lineStyle: LightweightCharts.LineStyle.Solid,
+      axisLabelVisible: true,
+      axisLabelColor: "#0284c7",
+      axisLabelTextColor: "#ffffff",
+      title: `SPOT ${spotNum.toFixed(2)}`,
     });
+  }
 
-    let refLine = null;
-    let spotLine = null;
-    let chartInitialized = false;
-    let lastCandlesLen = 0;
-
-    function switchTab(name) {
-      for (const k of ["chart", "settings", "backtest", "journal"]) {
-        document.getElementById("view-" + k).classList.toggle("hidden", k !== name);
-        document.getElementById("tab-" + k).classList.toggle("active-tab", k === name);
-      }
-      if (name === "chart") {
-        chart.applyOptions({ width: chartEl.clientWidth || 360, height: chartEl.clientHeight || 350 });
-        chart.timeScale().fitContent();
-      }
-    }
-
-    function fmtNum(v, d = 2) {
-      const n = Number(v);
-      return Number.isFinite(n) ? n.toFixed(d) : "0.00";
-    }
-
-    function setPriceLinesAndMarkers(refPrice, spotPrice, candles, signals) {
-      if (refLine) { candleSeries.removePriceLine(refLine); refLine = null; }
-      if (spotLine) { candleSeries.removePriceLine(spotLine); spotLine = null; }
-
-      if (refPrice > 0) {
-        refBadge.textContent = `REF ${fmtNum(refPrice)}`;
-        refLine = candleSeries.createPriceLine({
-          price: refPrice,
-          color: "#f59e0b",
-          lineWidth: 2,
-          lineStyle: LightweightCharts.LineStyle.Dashed,
-          axisLabelVisible: true,
-          axisLabelColor: "#f59e0b",
-          axisLabelTextColor: "#0b0f17",
-          title: `REF ${fmtNum(refPrice)}`,
-        });
-      } else {
-        refBadge.textContent = "REF --";
-      }
-
-      if (spotPrice > 0) {
-        spotBadge.textContent = `SPOT ${fmtNum(spotPrice)}`;
-        spotLine = candleSeries.createPriceLine({
-          price: spotPrice,
-          color: "#38bdf8",
-          lineWidth: 1,
-          lineStyle: LightweightCharts.LineStyle.Solid,
-          axisLabelVisible: true,
-          axisLabelColor: "#0284c7",
-          axisLabelTextColor: "#ffffff",
-          title: `SPOT ${fmtNum(spotPrice)}`,
-        });
-      } else {
-        spotBadge.textContent = "SPOT --";
-      }
-
-      const markers = [];
-      if (Array.isArray(candles) && candles.length && refPrice > 0) {
-        const firstBar = candles[0];
-        markers.push({
-          time: firstBar.time,
-          position: "aboveBar",
-          color: "#f59e0b",
-          shape: "arrowDown",
-          text: `REF ${fmtNum(refPrice)}`,
-        });
-      }
-      if (Array.isArray(signals) && Array.isArray(candles) && candles.length) {
-        const dateStr = (window.__lastChartDate || "").trim();
-        for (const s of signals) {
-          const tm = String(s.time || "").slice(0, 5);
-          if (!tm || !dateStr) continue;
-          const [hh, mm] = tm.split(":").map(Number);
-          const [yy, mo, dd] = dateStr.split("-").map(Number);
-          if (!yy || !mo || !dd) continue;
-          const utcSec = Math.floor(Date.UTC(yy, mo - 1, dd, hh || 0, mm || 0) / 1000) - (5 * 3600 + 30 * 60);
-          const isCE = String(s.side || "").toUpperCase() === "CE";
-          markers.push({
-            time: utcSec,
-            position: isCE ? "belowBar" : "aboveBar",
-            color: isCE ? "#22c55e" : "#ef4444",
-            shape: isCE ? "arrowUp" : "arrowDown",
-            text: `${s.side || ""} ${s.tag || ""}`.trim(),
-          });
-        }
-      }
-      markers.sort((a, b) => Number(a.time) - Number(b.time));
-      candleSeries.setMarkers(markers);
-    }
-
-    async function syncChart() {
-      try {
-        const res = await fetch("/api/chart", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json();
-        window.__lastChartDate = data.chart_date || "";
-        const candles = Array.isArray(data.candles) ? data.candles : [];
-        if (candles.length) {
-          if (!chartInitialized || Math.abs(candles.length - lastCandlesLen) > 1) {
-            candleSeries.setData(candles);
-            chart.timeScale().fitContent();
-            chartInitialized = true;
-          } else {
-            candleSeries.update(candles[candles.length - 1]);
-          }
-          lastCandlesLen = candles.length;
-        }
-        const refVal = Number(data.ref_line || 0);
-        const spotVal = Number(data.spot || (candles.length ? candles[candles.length - 1].close : 0));
-        setPriceLinesAndMarkers(refVal, spotVal, candles, data.signals || []);
-      } catch (_) {}
-    }
-
-    async function refreshStatus() {
-      try {
-        const res = await fetch("/api/status", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json();
-        const cfg = data.config || {};
-        const st = data.state || {};
-
-        document.getElementById("pill-mode").textContent = (cfg.mode || "PAPER").toUpperCase();
-        document.getElementById("pill-mkt").textContent = st.market_status || "CLOSED";
-        document.getElementById("pill-run").textContent = st.running ? "RUNNING" : (st.stopped_for_day ? "STOPPED" : "IDLE");
-
-        const tokPill = document.getElementById("pill-token");
-        tokPill.textContent = "TOKEN: " + (st.token_status || "UNVERIFIED");
-        tokPill.className = "pill " + (st.token_status === "VALID" ? "ok" : (st.token_status === "INVALID" ? "err" : "warn"));
-
-        document.getElementById("kpi-pnl").textContent = "₹" + fmtNum(st.total_pnl);
-        document.getElementById("kpi-pnl-sub").textContent = `Realized ₹${fmtNum(st.realized_pnl)} | Unrealized ₹${fmtNum(st.unrealized_pnl)}`;
-        document.getElementById("kpi-pos").textContent = st.position || "FLAT";
-        document.getElementById("kpi-pos-sub").textContent = `${st.active_contract || "-"} | Entry ${fmtNum(st.entry_price)} | LTP ${fmtNum(st.current_option_ltp)}`;
-        document.getElementById("kpi-spot").textContent = fmtNum(st.index_ltp);
-        document.getElementById("kpi-ref-sub").textContent = `Ref ${fmtNum(cfg.ref_line)} | Strike ${st.fixed_strike || 0}`;
-        document.getElementById("kpi-flips").textContent = String(st.flips_today || 0);
-        document.getElementById("kpi-exp-sub").textContent = "Expiry: " + (cfg.active_expiry || st.active_expiry || "--");
-        document.getElementById("kpi-margin").textContent = "₹" + fmtNum(st.broker_margin);
-        document.getElementById("kpi-user").textContent = "User: " + (st.token_user || "--");
-        document.getElementById("chart-meta").textContent = st.key_basis_note || `Session ${st.chart_date || "--"} | Ref ${fmtNum(cfg.ref_line)}`;
-
-        if (st.stop_reason) {
-          document.getElementById("banner-note").textContent = "Stop Reason: " + st.stop_reason + " | " + (st.last_verify_msg || "");
-        }
-
-        const logs = Array.isArray(st.logs) ? st.logs : [];
-        document.getElementById("logs-box").textContent = logs.length ? logs.join("\n") : "No logs yet.";
-
-        const trades = Array.isArray(st.today_trades) ? st.today_trades : [];
-        const tbody = document.getElementById("trades-tbody");
-        if (!trades.length) {
-          tbody.innerHTML = '<tr><td colspan="7" style="color:var(--muted);">No trades yet.</td></tr>';
-        } else {
-          tbody.innerHTML = trades.map(t => `
-            <tr>
-              <td>${t.time || ""}</td>
-              <td>${t.action || ""}</td>
-              <td>${t.strike || ""}</td>
-              <td>${t.entry_price ?? "-"}</td>
-              <td>${t.exit_price ?? "-"}</td>
-              <td>${t.pnl ?? "-"}</td>
-              <td>${t.note || ""}</td>
-            </tr>
-          `).join("");
-        }
-
-        document.getElementById("cfg-mode").value = (cfg.mode || "PAPER").toUpperCase();
-        document.getElementById("cfg-index").value = (cfg.index || "NIFTY").toUpperCase();
-        document.getElementById("cfg-tf").value = cfg.timeframe_min || 5;
-        document.getElementById("cfg-lots").value = cfg.lots || 1;
-        document.getElementById("cfg-flips").value = cfg.max_flips_per_day ?? 3;
-        document.getElementById("cfg-ref").value = cfg.ref_line ?? 0;
-        if (cfg.upstox_api_key) document.getElementById("cfg-api-key").value = cfg.upstox_api_key;
-      } catch (_) {}
-    }
-
-    async function sendControl(cmd) {
-      await fetch("/api/control/" + cmd, { method: "POST" });
-      refreshAll(true);
-    }
-
-    async function verifyToken() {
-      const payload = {
-        upstox_api_key: document.getElementById("cfg-api-key").value.trim(),
-        upstox_api_secret: document.getElementById("cfg-api-secret").value.trim(),
-        upstox_access_token: document.getElementById("cfg-token").value.trim(),
-      };
-      const res = await fetch("/api/verify-token", { method: "POST", body: JSON.stringify(payload) });
-      const data = await res.json();
-      document.getElementById("verify-msg").textContent = data.message || JSON.stringify(data);
-      refreshAll(true);
-    }
-
-    async function saveSettings() {
-      const payload = {
-        mode: document.getElementById("cfg-mode").value,
-        index: document.getElementById("cfg-index").value,
-        timeframe_min: Number(document.getElementById("cfg-tf").value || 5),
-        lots: Number(document.getElementById("cfg-lots").value || 1),
-        max_flips_per_day: Number(document.getElementById("cfg-flips").value || 3),
-        ref_line: Number(document.getElementById("cfg-ref").value || 0),
-        manual_locked: Number(document.getElementById("cfg-ref").value || 0) > 0,
-        upstox_api_key: document.getElementById("cfg-api-key").value.trim(),
-        upstox_api_secret: document.getElementById("cfg-api-secret").value.trim(),
-        upstox_access_token: document.getElementById("cfg-token").value.trim(),
-      };
-      await fetch("/api/config", { method: "POST", body: JSON.stringify(payload) });
-      document.getElementById("verify-msg").textContent = "Settings saved.";
-      refreshAll(true);
-    }
-
-    async function resolveKeys() {
-      const res = await fetch("/api/resolve-keys", { method: "POST", body: "{}" });
-      const data = await res.json();
-      document.getElementById("verify-msg").textContent = JSON.stringify(data);
-    }
-
-    async function runBacktest() {
-      const payload = {
-        days: Number(document.getElementById("bt-days").value || 20),
-        timeframe_min: Number(document.getElementById("bt-tf").value || 5),
-        deduct_charges: document.getElementById("bt-charges").value === "true",
-      };
-      document.getElementById("bt-summary").textContent = "Running backtest...";
-      const res = await fetch("/api/backtest", { method: "POST", body: JSON.stringify(payload) });
-      const data = await res.json();
-      document.getElementById("bt-summary").textContent = data.ok
-        ? `PnL: ₹${data.overall_pnl} | Trades: ${data.total_trades} | Win Days: ${data.win_days} | Loss Days: ${data.loss_days}`
-        : (data.error || "Backtest failed");
-    }
-
-    async function loadJournal(mode) {
-      const res = await fetch(`/api/paper-report?mode=${encodeURIComponent(mode)}&days=30`);
-      const data = await res.json();
-      document.getElementById("journal-out").textContent =
-        `${mode} Total P&L: ₹${data.total_pnl ?? 0} | Trades: ${(data.trades || []).length} | Sessions: ${(data.sessions || []).length}`;
-    }
-
-    function refreshAll(forceChart = false) {
-      refreshStatus();
-      if (forceChart) chartInitialized = false;
-      syncChart();
-    }
-
-    const ro = new ResizeObserver(() => {
-      chart.applyOptions({ width: chartEl.clientWidth || 360, height: chartEl.clientHeight || 350 });
+  const markers = [];
+  if (dedup.length && refNum > 0) {
+    markers.push({
+      time: dedup[0].time,
+      position: "aboveBar",
+      color: "#f59e0b",
+      shape: "arrowDown",
+      text: `REF ${refNum.toFixed(2)}`,
     });
-    ro.observe(chartEl);
+  }
+  (signals || []).forEach(sg => {
+    const tSec = toIstUnixSec(dateStr, sg.time);
+    if (!tSec) return;
+    const isExit = sg.tag === "EXIT";
+    const isCE = String(sg.side || "").toUpperCase() === "CE";
+    markers.push({
+      time: tSec,
+      position: isCE ? "belowBar" : "aboveBar",
+      color: isExit ? "#fbbf24" : (isCE ? "#22c55e" : "#ef4444"),
+      shape: isExit ? "circle" : (isCE ? "arrowUp" : "arrowDown"),
+      text: isExit ? `X ${sg.side}` : `${sg.side || ""}`,
+    });
+  });
+  markers.sort((a, b) => a.time - b.time);
+  series.setMarkers(markers);
+  chart.timeScale().fitContent();
+}
 
-    refreshAll(true);
-    setInterval(refreshStatus, 4000);
-    setInterval(syncChart, 3000);
-  </script>
+function renderActiveLiveTabChart() {
+  if (_selectedBtDate) {
+    const d = _lastBtDaily.find(x => x.date === _selectedBtDate);
+    if (d) {
+      $("chartTitle").textContent = `Backtest Chart — ${d.date}`;
+      $("chartModeBadge").textContent = "BT SNAPSHOT";
+      $("chartModeBadge").className = "badge b-amber";
+      $("btnBackLive").classList.remove("hidden");
+      renderLightweightChart("liveChart", 310, d.candles || [], d.signals || [], Number(d.ref_used || 0), 0, d.date, "liveRefBadge", "liveSpotBadge");
+      return;
+    }
+  }
+  $("chartTitle").textContent = "Live Chart (Ref Line & CE/PE Flip Signals)";
+  $("chartModeBadge").textContent = "LIVE";
+  $("chartModeBadge").className = "badge b-blue";
+  $("chartBasis").textContent = _liveChartCache.basis || `${(_liveChartCache.candles || []).length} candles`;
+  $("btnBackLive").classList.add("hidden");
+  renderLightweightChart("liveChart", 310, _liveChartCache.candles || [], _liveChartCache.signals || [], Number(_liveChartCache.refPrice || 0), Number(_liveChartCache.spot || 0), _liveChartCache.dateStr, "liveRefBadge", "liveSpotBadge");
+}
+function backToLiveChart() { _selectedBtDate = null; renderActiveLiveTabChart(); }
+function selectBacktestDate(dateStr) {
+  const d = _lastBtDaily.find(x => x.date === dateStr); if (!d) return;
+  _selectedBtDate = dateStr; $("btSelectedBox").classList.remove("hidden");
+  $("btSelTitle").textContent = `Backtest Chart — ${d.date}`;
+  $("btSelMeta").textContent = `Strike ${d.strike_used || "--"} | Ref ${Number(d.ref_used || 0).toFixed(2)} | PnL ₹${d.pnl}`;
+  renderLightweightChart("btChart", 270, d.candles || [], d.signals || [], Number(d.ref_used || 0), 0, d.date, "btRefBadge", null);
+  renderBtTradeTable(d.date);
+}
+function clearSelectedDate() { _selectedBtDate = null; $("btSelectedBox").classList.add("hidden"); renderBtTradeTable(null); renderActiveLiveTabChart(); }
+function openSelectedInLiveTab() { if (_selectedBtDate) showTab("live", document.querySelectorAll(".tab-btn")[0]); }
+function renderBtTradeTable(filterDate) {
+  const rows = [];
+  (_lastBtDaily || []).forEach(x => {
+    if (filterDate && x.date !== filterDate) return;
+    (x.trade_details || []).forEach(t => rows.push(`<tr><td>${x.date}</td><td>${t.contract || t.strike || "--"}</td><td>${t.side || "--"}</td><td>${fmtHms(t.entry_time)}</td><td>${t.entry_price ?? "--"}</td><td>${fmtHms(t.exit_time)}</td><td>${t.exit_price ?? "--"}</td><td>${t.trail_sl ?? "--"}</td><td class="${pnlClass(t.pnl)}">₹${t.pnl ?? 0}</td><td>${t.reason || ""}</td></tr>`));
+  });
+  $("btnShowAllTrades").classList.toggle("hidden", !filterDate);
+  $("btTradeBody").innerHTML = rows.length ? rows.join("") : `<tr><td colspan="10">No trades.</td></tr>`;
+}
+async function loadStatus(forceHydrate = false) {
+  try {
+    const r = await fetchTimeout("/api/status", {}, 8000), d = await r.json(), c = d.config || {}, s = d.state || {};
+    $("bMode").textContent = c.mode || "PAPER"; $("bMkt").textContent = s.market_status || "--";
+    $("bRun").textContent = s.running ? "RUNNING" : (s.armed ? "ARMED" : (s.stop_reason === "UPSTOX_403_BLOCKED" ? "403 PAUSED" : (s.stopped_for_day ? "STOPPED" : "IDLE")));
+    $("bTok").textContent = "TOKEN: " + (s.token_status || "UNVERIFIED"); $("bTok").className = "badge " + (s.token_status === "VALID" ? "b-green" : "b-red");
+    $("kPnl").textContent = "₹" + Number(s.total_pnl || 0).toFixed(2); applyPnlColor($("kPnl"), s.total_pnl);
+    $("kPnlSub").textContent = `Realized ₹${Number(s.realized_pnl || 0).toFixed(2)} | Unrealized ₹${Number(s.unrealized_pnl || 0).toFixed(2)}`;
+    $("kPos").textContent = s.position ? s.active_contract : "FLAT";
+    $("kPosSub").textContent = `${s.position || "--"} | Entry ${Number(s.entry_price || 0).toFixed(2)} | LTP ${Number(s.current_option_ltp || 0).toFixed(2)}`;
+    $("kSpot").textContent = s.index_ltp > 0 ? Number(s.index_ltp).toFixed(2) : "--";
+    $("kSpotSub").textContent = `Ref ${Number(c.ref_line || 0).toFixed(2)} | Strike ${s.fixed_strike || 0}`;
+    $("kFlips").textContent = s.flips_today || 0; $("kFlipsSub").textContent = `Expiry: ${c.active_expiry || s.active_expiry || "--"}`;
+    $("kMargin").textContent = "₹" + Number(s.broker_margin || 0).toFixed(2); $("kUser").textContent = `User: ${s.token_user || "--"}`;
+    $("keyInfo").textContent = `CE: ${c.ce_instrument_key || "--"} | PE: ${c.pe_instrument_key || "--"} | Expiry: ${c.active_expiry || "--"}`;
+    _liveChartCache = { candles: s.chart_candles || [], signals: s.chart_signals || [], refPrice: Number(c.ref_line || 0), spot: Number(s.index_ltp || 0), dateStr: s.chart_date || "", basis: s.key_basis_note || "" };
+    if (!$("tab-live").classList.contains("hidden")) renderActiveLiveTabChart();
+    $("logBox").innerHTML = (s.logs || []).map(l => `<div>${l}</div>`).join("");
+    $("todayTradesBody").innerHTML = (s.today_trades || []).map(t => `<tr><td>${t.time}</td><td>${t.action}</td><td>${t.strike}</td><td>${t.entry_price ?? "--"}</td><td>${t.exit_price ?? "--"}</td><td class="${pnlClass(t.pnl)}">${t.pnl ?? "--"}</td><td>${t.note || ""}</td></tr>`).join("");
+    if (!_hydrated || forceHydrate) { hydrateForm(c); _hydrated = true; }
+  } catch (e) {}
+}
+async function verifyToken() {
+  const r = await fetchTimeout("/api/verify-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upstox_api_key: $("fApiKey").value.trim(), upstox_api_secret: $("fApiSecret").value.trim(), upstox_access_token: $("fToken").value.trim(), upstox_redirect_uri: $("fRedirect").value.trim() }) }, 10000);
+  const d = await r.json(); setMsg(d.message || d.status || "Done"); loadStatus(false);
+}
+async function saveSettings() {
+  const r = await fetchTimeout("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+    upstox_api_key: $("fApiKey").value.trim(), upstox_api_secret: $("fApiSecret").value.trim(), upstox_redirect_uri: $("fRedirect").value.trim(), upstox_access_token: $("fToken").value.trim(),
+    mode: $("fMode").value, index: $("fIndex").value, timeframe_min: Number($("fTf").value || 5), lots: Number($("fLots").value || 1),
+    prev_close: Number($("fPrevClose").value || 0), ref_line: Number($("fRefLine").value || 0), manual_locked: $("fManualLock").value === "1",
+    flip_buffer_pts: Number($("fBuf").value || 0), max_flips_per_day: Number($("fMaxFlips").value || 0), target_profit: Number($("fTgt").value || 0),
+    max_loss: Number($("fMaxLoss").value || 0), init_sl_pts: Number($("fInitSl").value || 0), trail_step_pts: Number($("fTrailStep").value || 0),
+    trail_active_after: Number($("fTrailAfter").value || 0), trail_profit_step: Number($("fTrailProfitStep").value || 0),
+    arm_time: $("fArmTime").value.trim(), open_time: $("fOpenTime").value.trim(), close_time: $("fCloseTime").value.trim()
+  }) }, 8000);
+  const d = await r.json(); setMsg(d.status === "ok" ? "Settings saved!" : "Save error"); loadStatus(false);
+}
+async function getAuthUrl() { const r = await fetchTimeout("/api/upstox/auth-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upstox_api_key: $("fApiKey").value.trim(), upstox_redirect_uri: $("fRedirect").value.trim() }) }, 8000); const d = await r.json(); if (d.ok && d.auth_url) window.open(d.auth_url, "_blank"); }
+async function exchangeCode() { const r = await fetchTimeout("/api/upstox/exchange-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: $("fCode").value.trim(), upstox_api_key: $("fApiKey").value.trim(), upstox_api_secret: $("fApiSecret").value.trim(), upstox_redirect_uri: $("fRedirect").value.trim() }) }, 10000); const d = await r.json(); if (d.ok) { $("fToken").value = d.access_token; loadStatus(false); } }
+async function resolveKeys() { const r = await fetchTimeout("/api/resolve-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: $("fIndex").value, prev_close: Number($("fPrevClose").value || 0) }) }, 15000); const d = await r.json(); setMsg(d.ok ? `Resolved ${d.expiry}` : (d.error || "Failed")); loadStatus(false); }
+async function ctrl(cmd) { const r = await fetchTimeout("/api/control/" + cmd, { method: "POST" }, 8000); const d = await r.json(); setMsg("Command: " + cmd + " -> " + (d.status || "ok")); loadStatus(false); }
+async function runBacktest() {
+  const r = await fetchTimeout("/api/backtest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ days: Number($("btDays").value || 20), deduct_charges: $("btCharges").checked }) }, 60000);
+  const d = await r.json(); if (!d.ok) { $("btSummary").textContent = d.error || "Error"; return; }
+  _lastBtDaily = d.daily || []; $("btKpis").classList.remove("hidden");
+  $("btPnl").textContent = `₹${d.overall_pnl}`; $("btTrades").textContent = d.total_trades || 0; $("btWL").textContent = `${d.win_days || 0} / ${d.loss_days || 0}`;
+  $("btSharpe").textContent = d.sharpe_ratio ?? 0; $("btExp").textContent = `₹${d.expectancy ?? 0}`; $("btMax").textContent = `₹${d.max_profit ?? 0} / ₹${d.max_loss_metric ?? 0}`;
+  $("btMonthlyBody").innerHTML = (d.monthly || []).map(m => `<tr><td>${m.month}</td><td class="${pnlClass(m.pnl)}">₹${m.pnl}</td><td class="${pnlClass(m.cum_pnl)}">₹${m.cum_pnl}</td><td>${m.win_days}</td><td>${m.loss_days}</td><td>${m.trades}</td></tr>`).join("");
+  $("btBody").innerHTML = _lastBtDaily.map(x => `<tr class="bt-row" onclick="selectBacktestDate('${x.date}')"><td>${x.date}</td><td>${x.strike_used || "--"}</td><td>${x.expiry_label || "--"}</td><td>${x.ref_used}</td><td>${x.trades}</td><td class="${pnlClass(x.pnl)}">₹${x.pnl}</td><td class="${pnlClass(x.cum_pnl)}">₹${x.cum_pnl}</td><td>${x.exit_reason}</td></tr>`).join("");
+  renderBtTradeTable(null);
+}
+async function loadJournal() {
+  const r = await fetchTimeout("/api/paper-report?mode=" + $("jMode").value, {}, 10000); const d = await r.json();
+  $("jSummary").textContent = `Total PnL: ₹${d.total_pnl || 0} | Trades: ${(d.trades || []).length}`;
+  $("jBody").innerHTML = (d.trades || []).map(t => `<tr><td>${t.session_date}</td><td>${(t.logged_at || "").slice(-8)}</td><td>${t.action}</td><td>${t.contract}</td><td>${t.entry_price ?? "--"}</td><td>${t.exit_price ?? "--"}</td><td class="${pnlClass(t.pnl)}">${t.pnl ?? "--"}</td><td>${t.note || ""}</td></tr>`).join("");
+}
+loadStatus(true);
+setInterval(() => loadStatus(false), 5000);
+</script>
 </body>
 </html>
