@@ -579,8 +579,24 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
         err_msg = f"MISSING_TOKEN_OR_{side_side}_KEY"
         record_today_event("ORDER_FAILED", side_side, None, None, None, err_msg)
         return False, err_msg
-    payload = {"quantity": int(qty), "product": "I", "validity": "DAY", "price": 0, "tag": "FLIPCORE", "instrument_token": inst_key, "order_type": "MARKET", "transaction_type": transaction_type, "disclosed_quantity": 0, "trigger_price": 0, "is_amo": False}
-    headers = {"Authorization": f"Bearer {tok}", "Accept": "application/json", "Content-Type": "application/json"}
+    payload = {
+        "quantity": int(qty),
+        "product": "I",
+        "validity": "DAY",
+        "price": 0,
+        "tag": "FLIPCORE",
+        "instrument_token": inst_key,
+        "order_type": "MARKET",
+        "transaction_type": transaction_type,
+        "disclosed_quantity": 0,
+        "trigger_price": 0,
+        "is_amo": False,
+    }
+    headers = {
+        "Authorization": f"Bearer {tok}",
+        "Accept": "application/json",
+        "Content-Type": "application/json",
+    }
     try:
         resp = _http_session.post("https://api.upstox.com/v2/order/place", json=payload, headers=headers, timeout=5)
         body = resp.json() if resp.content else {}
@@ -592,12 +608,12 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
             return True, oid
         err_code = ""
         errs = body.get("errors")
-                if isinstance(errs, list) and errs:
+        if isinstance(errs, list) and errs:
             err_code = str((errs[0] or {}).get("errorCode") or (errs[0] or {}).get("error_code") or "").strip()
         err_msg = body.get("message") or f"HTTP {resp.status_code}"
         detail = f"{transaction_type} HTTP {resp.status_code}" + (f" [{err_code}]" if err_code else "") + f" {err_msg}"
         if resp.status_code == 403:
-           with _state_lock:
+            with _state_lock:
                 st["pending_side"] = None
                 st["pending_bar_id"] = ""
                 st["running"] = False
@@ -610,7 +626,6 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
         if not (recent and recent[0].get("action") == "ORDER_FAILED" and recent[0].get("note") == detail):
             record_today_event("ORDER_FAILED", side_side, None, None, None, detail)
         return False, detail
-
     except Exception as e:
         record_today_event("ORDER_FAILED", side_side, None, None, None, f"{transaction_type} {e}")
         return False, str(e)
