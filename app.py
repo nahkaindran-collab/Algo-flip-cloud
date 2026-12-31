@@ -590,14 +590,14 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
             add_log(f"LIVE {transaction_type} {side_side} qty={qty} oid={oid}")
             threading.Thread(target=fetch_broker_margin, args=(tok, True), daemon=True).start()
             return True, oid
-                    err_code = ""
+        err_code = ""
         errs = body.get("errors")
         if isinstance(errs, list) and errs:
-            err_code = str((errs[0] or {}).get("errorCode") or (errs[0] or {}).get("error_code") or "").strip()
+        err_code = str((errs[0] or {}).get("errorCode") or (errs[0] or {}).get("error_code") or "").strip()
         err_msg = body.get("message") or f"HTTP {resp.status_code}"
         detail = f"{transaction_type} HTTP {resp.status_code}" + (f" [{err_code}]" if err_code else "") + f" {err_msg}"
         if resp.status_code == 403:
-            with _state_lock:
+        with _state_lock:
                 st["pending_side"] = None
                 st["pending_bar_id"] = ""
                 st["running"] = False
