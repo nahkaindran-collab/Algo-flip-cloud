@@ -81,31 +81,11 @@
   <div id="statusMsg" class="msg">Ready. Token verify / Backtest can run anytime; 05:00 AM+ Arm Once auto-trades at 09:15 on trading days.</div>
 
   <div class="grid-2">
-    <div class="card">
-      <div class="kpi-title">TOTAL P&amp;L</div>
-      <div id="kPnl" class="kpi-val">₹0.00</div>
-      <div id="kPnlSub" class="kpi-sub">Realized ₹0.00 | Unrealized ₹0.00</div>
-    </div>
-    <div class="card">
-      <div class="kpi-title">ACTIVE POSITION</div>
-      <div id="kPos" class="kpi-val">FLAT</div>
-      <div id="kPosSub" class="kpi-sub">-- | Entry -- | LTP --</div>
-    </div>
-    <div class="card">
-      <div class="kpi-title">SPOT / REF LINE</div>
-      <div id="kSpot" class="kpi-val">--</div>
-      <div id="kSpotSub" class="kpi-sub">Ref 0.00 | Strike 0</div>
-    </div>
-    <div class="card">
-      <div class="kpi-title">FLIPS TODAY</div>
-      <div id="kFlips" class="kpi-val">0</div>
-      <div id="kFlipsSub" class="kpi-sub">Expiry: --</div>
-    </div>
-    <div class="card" style="grid-column: span 2;">
-      <div class="kpi-title">BROKER MARGIN</div>
-      <div id="kMargin" class="kpi-val">₹0.00</div>
-      <div id="kUser" class="kpi-sub">User: --</div>
-    </div>
+    <div class="card"><div class="kpi-title">TOTAL P&amp;L</div><div id="kPnl" class="kpi-val">₹0.00</div><div id="kPnlSub" class="kpi-sub">Realized ₹0.00 | Unrealized ₹0.00</div></div>
+    <div class="card"><div class="kpi-title">ACTIVE POSITION</div><div id="kPos" class="kpi-val">FLAT</div><div id="kPosSub" class="kpi-sub">-- | Entry -- | LTP --</div></div>
+    <div class="card"><div class="kpi-title">SPOT / REF LINE</div><div id="kSpot" class="kpi-val">--</div><div id="kSpotSub" class="kpi-sub">Ref 0.00 | Strike 0</div></div>
+    <div class="card"><div class="kpi-title">FLIPS TODAY</div><div id="kFlips" class="kpi-val">0</div><div id="kFlipsSub" class="kpi-sub">Expiry: --</div></div>
+    <div class="card" style="grid-column: span 2;"><div class="kpi-title">BROKER MARGIN</div><div id="kMargin" class="kpi-val">₹0.00</div><div id="kUser" class="kpi-sub">User: --</div></div>
   </div>
 
   <div class="tabs">
@@ -117,50 +97,28 @@
 
   <div id="tab-live" class="card">
     <div class="row" style="justify-content:space-between; margin-bottom:6px;">
-      <div class="row">
-        <strong id="chartTitle">Live Chart (Ref Line &amp; CE/PE Flip Signals)</strong>
-        <span id="chartModeBadge" class="badge b-blue">LIVE</span>
-      </div>
-      <div class="row">
-        <span id="chartBasis" class="kpi-sub">Waiting for candles...</span>
-        <button id="btnBackLive" class="btn-gray hidden" onclick="backToLiveChart()">BACK TO LIVE</button>
-      </div>
+      <div class="row"><strong id="chartTitle">Live Chart (Ref Line &amp; CE/PE Flip Signals)</strong><span id="chartModeBadge" class="badge b-blue">LIVE</span></div>
+      <div class="row"><span id="chartBasis" class="kpi-sub">Waiting for candles...</span><button id="btnBackLive" class="btn-gray hidden" onclick="backToLiveChart()">BACK TO LIVE</button></div>
     </div>
-    <div class="chart-box">
-      <canvas id="liveChart" width="900" height="290"></canvas>
-    </div>
-
+    <div class="chart-box"><canvas id="liveChart" width="900" height="290"></canvas></div>
     <div style="font-weight:700; margin-bottom:6px;">Today's Logs</div>
     <div id="logBox" class="log-box"></div>
-
     <div style="font-weight:700; margin:10px 0 6px;">Today's Trades</div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Time</th><th>Action</th><th>Contract / Strike</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Note</th></tr></thead>
-        <tbody id="todayTradesBody"></tbody>
-      </table>
-    </div>
+    <div class="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>Contract / Strike</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Note</th></tr></thead><tbody id="todayTradesBody"></tbody></table></div>
   </div>
 
   <div id="tab-settings" class="card hidden">
     <div class="row" style="justify-content:space-between; margin-bottom:10px;">
       <strong>Upstox Token &amp; Auth + Strategy Settings</strong>
-      <div class="row">
-        <button id="btnVerify" class="btn-blue" onclick="verifyToken()">VERIFY TOKEN</button>
-        <button id="btnSave" class="btn-green" onclick="saveSettings()">SAVE SETTINGS</button>
-      </div>
+      <div class="row"><button id="btnVerify" class="btn-blue" onclick="verifyToken()">VERIFY TOKEN</button><button id="btnSave" class="btn-green" onclick="saveSettings()">SAVE SETTINGS</button></div>
     </div>
-
     <div class="grid-2">
       <div><label>Upstox API Key</label><input id="fApiKey" type="text"></div>
       <div><label>Upstox API Secret</label><input id="fApiSecret" type="password"></div>
       <div><label>Redirect URI</label><input id="fRedirect" type="text"></div>
       <div><label>Access Token</label><input id="fToken" type="password"></div>
       <div><label>Auth Code</label><input id="fCode" type="text" placeholder="Paste code"></div>
-      <div class="row" style="align-items:flex-end;">
-        <button class="btn-gray" onclick="getAuthUrl()">GET AUTH CODE</button>
-        <button class="btn-blue" onclick="exchangeCode()">EXCHANGE</button>
-      </div>
+      <div class="row" style="align-items:flex-end;"><button class="btn-gray" onclick="getAuthUrl()">GET AUTH CODE</button><button class="btn-blue" onclick="exchangeCode()">EXCHANGE</button></div>
       <div><label>Mode</label><select id="fMode"><option value="PAPER">PAPER</option><option value="LIVE">LIVE</option></select></div>
       <div><label>Index</label><select id="fIndex"><option value="NIFTY">NIFTY</option><option value="BANKNIFTY">BANKNIFTY</option><option value="SENSEX">SENSEX</option></select></div>
       <div><label>Timeframe (min)</label><input id="fTf" type="number" value="5"></div>
@@ -180,11 +138,7 @@
       <div><label>Open Time</label><input id="fOpenTime" type="text" value="09:15"></div>
       <div><label>Close Time</label><input id="fCloseTime" type="text" value="15:25"></div>
     </div>
-
-    <div class="row" style="margin-top:10px;">
-      <button class="btn-gray" onclick="resolveKeys()">RESOLVE CE/PE</button>
-      <span id="keyInfo" class="kpi-sub">CE: -- | PE: -- | Expiry: --</span>
-    </div>
+    <div class="row" style="margin-top:10px;"><button class="btn-gray" onclick="resolveKeys()">RESOLVE CE/PE</button><span id="keyInfo" class="kpi-sub">CE: -- | PE: -- | Expiry: --</span></div>
   </div>
 
   <div id="tab-bt" class="card hidden">
@@ -193,25 +147,14 @@
       <label style="margin:14px 0 0 0;"><input id="btCharges" type="checkbox" style="width:auto;"> Deduct Charges</label>
       <button id="btnBt" class="btn-blue" style="margin-top:14px;" onclick="runBacktest()">RUN BACKTEST</button>
     </div>
-
     <div id="btSummary" class="msg">Click Run Backtest to fetch historical data &amp; full trade-by-trade report.</div>
-
     <div id="btSelectedBox" class="card hidden" style="background:#0b1322; border-color:#3b82f6;">
       <div class="row" style="justify-content:space-between; margin-bottom:6px;">
-        <div>
-          <strong id="btSelTitle">Selected Date Chart</strong>
-          <span id="btSelMeta" class="kpi-sub" style="margin-left:8px;"></span>
-        </div>
-        <div class="row">
-          <button class="btn-blue" onclick="openSelectedInLiveTab()">OPEN IN LIVE TAB</button>
-          <button class="btn-gray" onclick="clearSelectedDate()">CLEAR</button>
-        </div>
+        <div><strong id="btSelTitle">Selected Date Chart</strong><span id="btSelMeta" class="kpi-sub" style="margin-left:8px;"></span></div>
+        <div class="row"><button class="btn-blue" onclick="openSelectedInLiveTab()">OPEN IN LIVE TAB</button><button class="btn-gray" onclick="clearSelectedDate()">CLEAR</button></div>
       </div>
-      <div class="chart-box" style="margin-bottom:0;">
-        <canvas id="btChart" width="900" height="250"></canvas>
-      </div>
+      <div class="chart-box" style="margin-bottom:0;"><canvas id="btChart" width="900" height="250"></canvas></div>
     </div>
-
     <div id="btKpis" class="grid-3 hidden" style="margin-bottom:10px;">
       <div class="mini-kpi"><div class="l">Overall PnL</div><div id="btPnl" class="v">₹0</div></div>
       <div class="mini-kpi"><div class="l">Trades</div><div id="btTrades" class="v">0</div></div>
@@ -220,33 +163,12 @@
       <div class="mini-kpi"><div class="l">Expectancy</div><div id="btExp" class="v">₹0</div></div>
       <div class="mini-kpi"><div class="l">Max Win / Loss</div><div id="btMax" class="v">₹0 / ₹0</div></div>
     </div>
-
     <div style="font-weight:700; margin:8px 0 4px;">Monthly Report</div>
-    <div class="table-wrap" style="margin-bottom:10px;">
-      <table>
-        <thead><tr><th>Month</th><th>PnL</th><th>Cum PnL</th><th>Win Days</th><th>Loss Days</th><th>Trades</th></tr></thead>
-        <tbody id="btMonthlyBody"></tbody>
-      </table>
-    </div>
-
-    <div style="font-weight:700; margin:8px 0 4px;">Daily Summary <span class="kpi-sub">(Click any date row to view Chart &amp; Ref Line)</span></div>
-    <div class="table-wrap" style="margin-bottom:10px;">
-      <table>
-        <thead><tr><th>Date</th><th>Strike</th><th>Expiry</th><th>Ref</th><th>Trades</th><th>PnL</th><th>Cum PnL</th><th>Reason</th></tr></thead>
-        <tbody id="btBody"></tbody>
-      </table>
-    </div>
-
-    <div style="font-weight:700; margin:8px 0 4px;">
-      <span id="btTradeTitle">Backtest Trade Details (Entry / Exit / Strike)</span>
-      <button id="btnShowAllTrades" class="btn-gray hidden" style="padding:3px 8px; font-size:10px; margin-left:8px;" onclick="clearSelectedDate()">SHOW ALL DATES</button>
-    </div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Date</th><th>Strike / Contract</th><th>Side</th><th>Entry Time</th><th>Entry Price</th><th>Exit Time</th><th>Exit Price</th><th>Trail SL</th><th>PnL</th><th>Reason</th></tr></thead>
-        <tbody id="btTradeBody"></tbody>
-      </table>
-    </div>
+    <div class="table-wrap" style="margin-bottom:10px;"><table><thead><tr><th>Month</th><th>PnL</th><th>Cum PnL</th><th>Win Days</th><th>Loss Days</th><th>Trades</th></tr></thead><tbody id="btMonthlyBody"></tbody></table></div>
+    <div style="font-weight:700; margin:8px 0 4px;">Daily Summary</div>
+    <div class="table-wrap" style="margin-bottom:10px;"><table><thead><tr><th>Date</th><th>Strike</th><th>Expiry</th><th>Ref</th><th>Trades</th><th>PnL</th><th>Cum PnL</th><th>Reason</th></tr></thead><tbody id="btBody"></tbody></table></div>
+    <div style="font-weight:700; margin:8px 0 4px;"><span id="btTradeTitle">Backtest Trade Details</span><button id="btnShowAllTrades" class="btn-gray hidden" style="padding:3px 8px; font-size:10px; margin-left:8px;" onclick="clearSelectedDate()">SHOW ALL DATES</button></div>
+    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Strike / Contract</th><th>Side</th><th>Entry Time</th><th>Entry Price</th><th>Exit Time</th><th>Exit Price</th><th>Trail SL</th><th>PnL</th><th>Reason</th></tr></thead><tbody id="btTradeBody"></tbody></table></div>
   </div>
 
   <div id="tab-journal" class="card hidden">
@@ -255,40 +177,38 @@
       <button class="btn-blue" onclick="loadJournal()">LOAD JOURNAL</button>
     </div>
     <div id="jSummary" class="kpi-sub" style="margin-bottom:6px;"></div>
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Date</th><th>Time</th><th>Action</th><th>Contract</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Note</th></tr></thead>
-        <tbody id="jBody"></tbody>
-      </table>
-    </div>
+    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Time</th><th>Action</th><th>Contract</th><th>Entry</th><th>Exit</th><th>PnL</th><th>Note</th></tr></thead><tbody id="jBody"></tbody></table></div>
   </div>
 </div>
 
 <script>
 const $ = id => document.getElementById(id);
-let _hydrated = false;
-let _lastBtDaily = [];
-let _selectedBtDate = null;
+let _hydrated = false, _lastBtDaily = [], _selectedBtDate = null;
 let _liveChartCache = { candles: [], signals: [], refPrice: 0, basis: "" };
 
 async function fetchTimeout(url, opts = {}, ms = 10000) {
   const ctrl = new AbortController();
   const t = setTimeout(() => ctrl.abort(), ms);
-  try {
-    return await fetch(url, { ...opts, signal: ctrl.signal });
-  } finally {
-    clearTimeout(t);
-  }
+  try { return await fetch(url, { ...opts, signal: ctrl.signal }); } finally { clearTimeout(t); }
 }
-
 function setMsg(txt) { $("statusMsg").textContent = txt; }
-
-function pnlClass(v) {
-  const n = Number(v);
-  if (isNaN(n) || n === 0) return "";
-  return n > 0 ? "pos-g" : "pos-r";
+function fmtHms(t) {
+  const s = String(t || "").trim();
+  if (!s || s === "--") return "--";
+  const p = s.split(":");
+  if (p.length === 2) return `${p[0].padStart(2,"0")}:${p[1].padStart(2,"0")}:00`;
+  if (p.length === 3) return `${p[0].padStart(2,"0")}:${p[1].padStart(2,"0")}:${p[2].padStart(2,"0")}`;
+  return s;
 }
-
+function pnlClass(v) { const n = Number(v); return (isNaN(n) || n === 0) ? "" : (n > 0 ? "pos-g" : "pos-r"); }
+function applyPnlColor(el, val) {
+  if (!el) return;
+  const n = Number(val || 0);
+  el.classList.remove("pos-g", "pos-r");
+  if (n > 0) { el.classList.add("pos-g"); el.style.color = "#16a34a"; }
+  else if (n < 0) { el.classList.add("pos-r"); el.style.color = "#dc2626"; }
+  else el.style.color = "";
+}
 function showTab(name, btn) {
   ["live", "settings", "bt", "journal"].forEach(k => $("tab-" + k).classList.add("hidden"));
   $("tab-" + name).classList.remove("hidden");
@@ -296,423 +216,141 @@ function showTab(name, btn) {
   if (btn) btn.classList.add("active");
   if (name === "journal") loadJournal();
   if (name === "live") renderActiveLiveTabChart();
-  if (name === "bt" && _selectedBtDate) {
-    const dayObj = _lastBtDaily.find(x => x.date === _selectedBtDate);
-    if (dayObj) drawCandlesOnCanvas("btChart", dayObj.candles || [], dayObj.signals || [], Number(dayObj.ref_used || 0), `No candles for ${dayObj.date}`);
-  }
 }
-
 function hydrateForm(c) {
-  $("fApiKey").value = c.upstox_api_key || "";
-  $("fApiSecret").value = c.upstox_api_secret || "";
-  $("fRedirect").value = c.upstox_redirect_uri || "https://127.0.0.1/callback";
-  $("fToken").value = c.upstox_access_token || "";
-  $("fMode").value = c.mode || "PAPER";
-  $("fIndex").value = c.index || "NIFTY";
-  $("fTf").value = c.timeframe_min ?? 5;
-  $("fLots").value = c.lots ?? 1;
-  $("fPrevClose").value = c.prev_close ?? 0;
-  $("fRefLine").value = c.ref_line ?? 0;
-  $("fManualLock").value = c.manual_locked ? "1" : "0";
-  $("fBuf").value = c.flip_buffer_pts ?? 0;
-  $("fMaxFlips").value = c.max_flips_per_day ?? 3;
-  $("fTgt").value = c.target_profit ?? 0;
-  $("fMaxLoss").value = c.max_loss ?? 0;
-  $("fInitSl").value = c.init_sl_pts ?? 0;
-  $("fTrailStep").value = c.trail_step_pts ?? 0;
-  $("fTrailAfter").value = c.trail_active_after ?? 0;
-  $("fTrailProfitStep").value = c.trail_profit_step ?? 0;
-  $("fArmTime").value = c.arm_time || "05:00";
-  $("fOpenTime").value = c.open_time || "09:15";
-  $("fCloseTime").value = c.close_time || "15:25";
+  $("fApiKey").value = c.upstox_api_key || ""; $("fApiSecret").value = c.upstox_api_secret || "";
+  $("fRedirect").value = c.upstox_redirect_uri || "https://127.0.0.1/callback"; $("fToken").value = c.upstox_access_token || "";
+  $("fMode").value = c.mode || "PAPER"; $("fIndex").value = c.index || "NIFTY";
+  $("fTf").value = c.timeframe_min ?? 5; $("fLots").value = c.lots ?? 1;
+  $("fPrevClose").value = c.prev_close ?? 0; $("fRefLine").value = c.ref_line ?? 0;
+  $("fManualLock").value = c.manual_locked ? "1" : "0"; $("fBuf").value = c.flip_buffer_pts ?? 0;
+  $("fMaxFlips").value = c.max_flips_per_day ?? 3; $("fTgt").value = c.target_profit ?? 0;
+  $("fMaxLoss").value = c.max_loss ?? 0; $("fInitSl").value = c.init_sl_pts ?? 0;
+  $("fTrailStep").value = c.trail_step_pts ?? 0; $("fTrailAfter").value = c.trail_active_after ?? 0;
+  $("fTrailProfitStep").value = c.trail_profit_step ?? 0; $("fArmTime").value = c.arm_time || "05:00";
+  $("fOpenTime").value = c.open_time || "09:15"; $("fCloseTime").value = c.close_time || "15:25";
 }
-
 function drawCandlesOnCanvas(canvasId, candles, signals, refPrice, emptyMsg) {
-  const cv = $(canvasId);
-  if (!cv) return;
-  const ctx = cv.getContext("2d");
-  const W = cv.width, H = cv.height;
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = "#090f1a";
-  ctx.fillRect(0, 0, W, H);
-
-  if (!candles || candles.length === 0) {
-    ctx.fillStyle = "#8ea3c7";
-    ctx.font = "14px sans-serif";
-    ctx.textAlign = "center";
-    ctx.fillText(emptyMsg || "No candles yet.", W / 2, H / 2);
-    return;
-  }
-
-  const padL = 12, padR = 62, padT = 18, padB = 24;
-  const plotW = W - padL - padR;
-  const plotH = H - padT - padB;
-
+  const cv = $(canvasId); if (!cv) return;
+  const ctx = cv.getContext("2d"), W = cv.width, H = cv.height;
+  ctx.fillStyle = "#090f1a"; ctx.fillRect(0, 0, W, H);
+  if (!candles || !candles.length) { ctx.fillStyle = "#8ea3c7"; ctx.font = "14px sans-serif"; ctx.textAlign = "center"; ctx.fillText(emptyMsg || "No candles yet.", W / 2, H / 2); return; }
+  const padL = 12, padR = 62, padT = 18, padB = 24, plotW = W - padL - padR, plotH = H - padT - padB;
   let minP = Infinity, maxP = -Infinity;
-  candles.forEach(c => {
-    minP = Math.min(minP, Number(c.low));
-    maxP = Math.max(maxP, Number(c.high));
-  });
-  if (refPrice > 0) {
-    minP = Math.min(minP, refPrice);
-    maxP = Math.max(maxP, refPrice);
-  }
-  const range = Math.max(1, maxP - minP);
-  minP -= range * 0.08;
-  maxP += range * 0.08;
+  candles.forEach(c => { minP = Math.min(minP, Number(c.low)); maxP = Math.max(maxP, Number(c.high)); });
+  if (refPrice > 0) { minP = Math.min(minP, refPrice); maxP = Math.max(maxP, refPrice); }
+  const rng = Math.max(1, maxP - minP); minP -= rng * 0.08; maxP += rng * 0.08;
   const yOf = p => padT + ((maxP - p) / (maxP - minP)) * plotH;
-
-  ctx.strokeStyle = "#1e293b";
-  ctx.lineWidth = 1;
-  ctx.fillStyle = "#8ea3c7";
-  ctx.font = "10px monospace";
-  ctx.textAlign = "left";
-  for (let i = 0; i <= 4; i++) {
-    const pv = minP + ((maxP - minP) * i) / 4;
-    const yy = yOf(pv);
-    ctx.beginPath(); ctx.moveTo(padL, yy); ctx.lineTo(W - padR, yy); ctx.stroke();
-    ctx.fillText(pv.toFixed(1), W - padR + 4, yy + 3);
-  }
-
   if (refPrice > 0) {
-    const ry = yOf(refPrice);
-    ctx.save();
-    ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = "#f59e0b";
-    ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.moveTo(padL, ry); ctx.lineTo(W - padR, ry); ctx.stroke();
-    ctx.restore();
-    ctx.fillStyle = "#f59e0b";
-    ctx.fillText("REF " + refPrice.toFixed(1), padL + 4, Math.max(padT + 10, ry - 4));
+    const ry = yOf(refPrice); ctx.save(); ctx.setLineDash([6, 4]); ctx.strokeStyle = "#f59e0b";
+    ctx.beginPath(); ctx.moveTo(padL, ry); ctx.lineTo(W - padR, ry); ctx.stroke(); ctx.restore();
   }
-
-  const step = plotW / Math.max(1, candles.length);
-  const bw = Math.max(2, Math.min(12, step * 0.65));
-  const idxByTime = {};
-
+  const step = plotW / Math.max(1, candles.length), bw = Math.max(2, Math.min(12, step * 0.65)), idxByTime = {};
   candles.forEach((c, i) => {
     idxByTime[c.time] = i;
-    const x = padL + i * step + step / 2;
-    const o = Number(c.open), h = Number(c.high), l = Number(c.low), cl = Number(c.close);
-    const up = cl >= o;
-    const col = up ? "#22c55e" : "#ef4444";
-    ctx.strokeStyle = col;
-    ctx.fillStyle = col;
-    ctx.lineWidth = 1;
+    const x = padL + i * step + step / 2, o = Number(c.open), h = Number(c.high), l = Number(c.low), cl = Number(c.close);
+    const col = cl >= o ? "#22c55e" : "#ef4444"; ctx.strokeStyle = col; ctx.fillStyle = col;
     ctx.beginPath(); ctx.moveTo(x, yOf(h)); ctx.lineTo(x, yOf(l)); ctx.stroke();
-    const yO = yOf(o), yC = yOf(cl);
-    const top = Math.min(yO, yC);
-    const hh = Math.max(1.5, Math.abs(yC - yO));
-    ctx.fillRect(x - bw / 2, top, bw, hh);
-
-    if (i === 0 || i === candles.length - 1 || i % Math.max(1, Math.floor(candles.length / 6)) === 0) {
-      ctx.fillStyle = "#8ea3c7";
-      ctx.textAlign = "center";
-      ctx.fillText(c.time, x, H - 7);
-    }
+    ctx.fillRect(x - bw / 2, Math.min(yOf(o), yOf(cl)), bw, Math.max(1.5, Math.abs(yOf(cl) - yOf(o))));
   });
-
   (signals || []).forEach(sg => {
-    const i = idxByTime[sg.time];
-    if (i === undefined) return;
-    const x = padL + i * step + step / 2;
-    const y = yOf(Number(sg.price || candles[i].close));
-    const isCE = sg.side === "CE";
-    const isExit = sg.tag === "EXIT";
-    ctx.fillStyle = isExit ? "#fbbf24" : (isCE ? "#22c55e" : "#ef4444");
-    ctx.font = "bold 10px sans-serif";
-    ctx.textAlign = "center";
-    const lbl = isExit ? `✕ ${sg.side}` : (isCE ? "▲ CE" : "▼ PE");
-    ctx.fillText(lbl, x, isCE ? Math.min(H - padB - 4, y + 14) : Math.max(padT + 10, y - 8));
+    const i = idxByTime[sg.time]; if (i === undefined) return;
+    const x = padL + i * step + step / 2, y = yOf(Number(sg.price || candles[i].close));
+    ctx.fillStyle = sg.tag === "EXIT" ? "#fbbf24" : (sg.side === "CE" ? "#22c55e" : "#ef4444");
+    ctx.font = "bold 10px sans-serif"; ctx.textAlign = "center";
+    ctx.fillText(sg.tag === "EXIT" ? `✕ ${sg.side}` : (sg.side === "CE" ? "▲ CE" : "▼ PE"), x, sg.side === "CE" ? y + 14 : y - 8);
   });
 }
-
 function renderActiveLiveTabChart() {
   if (_selectedBtDate) {
-    const dayObj = _lastBtDaily.find(x => x.date === _selectedBtDate);
-    if (dayObj) {
-      $("chartTitle").textContent = `Backtest Chart — ${dayObj.date} (Strike ${dayObj.strike_used || "--"})`;
-      $("chartModeBadge").textContent = "BT SNAPSHOT";
-      $("chartModeBadge").className = "badge b-amber";
-      $("chartBasis").textContent = `Ref ${Number(dayObj.ref_used || 0).toFixed(2)} | Expiry ${dayObj.expiry_label || "--"} | PnL ₹${dayObj.pnl}`;
-      $("btnBackLive").classList.remove("hidden");
-      drawCandlesOnCanvas("liveChart", dayObj.candles || [], dayObj.signals || [], Number(dayObj.ref_used || 0), `No candles for ${dayObj.date}`);
-      return;
+    const d = _lastBtDaily.find(x => x.date === _selectedBtDate);
+    if (d) {
+      $("chartTitle").textContent = `Backtest Chart — ${d.date}`; $("chartModeBadge").textContent = "BT SNAPSHOT"; $("chartModeBadge").className = "badge b-amber";
+      $("btnBackLive").classList.remove("hidden"); drawCandlesOnCanvas("liveChart", d.candles || [], d.signals || [], Number(d.ref_used || 0)); return;
     }
   }
-  $("chartTitle").textContent = "Live Chart (Ref Line & CE/PE Flip Signals)";
-  $("chartModeBadge").textContent = "LIVE";
-  $("chartModeBadge").className = "badge b-blue";
-  $("chartBasis").textContent = _liveChartCache.basis || `${(_liveChartCache.candles || []).length} candles`;
-  $("btnBackLive").classList.add("hidden");
-  drawCandlesOnCanvas("liveChart", _liveChartCache.candles || [], _liveChartCache.signals || [], Number(_liveChartCache.refPrice || 0), "No candles yet. Verify Upstox Token or wait for market data.");
+  $("chartTitle").textContent = "Live Chart (Ref Line & CE/PE Flip Signals)"; $("chartModeBadge").textContent = "LIVE"; $("chartModeBadge").className = "badge b-blue";
+  $("chartBasis").textContent = _liveChartCache.basis || `${(_liveChartCache.candles || []).length} candles`; $("btnBackLive").classList.add("hidden");
+  drawCandlesOnCanvas("liveChart", _liveChartCache.candles || [], _liveChartCache.signals || [], Number(_liveChartCache.refPrice || 0));
 }
-
-function backToLiveChart() {
-  _selectedBtDate = null;
-  document.querySelectorAll("tr.bt-row").forEach(tr => tr.classList.remove("selected"));
-  renderActiveLiveTabChart();
-}
-
+function backToLiveChart() { _selectedBtDate = null; renderActiveLiveTabChart(); }
 function selectBacktestDate(dateStr) {
-  const dayObj = _lastBtDaily.find(x => x.date === dateStr);
-  if (!dayObj) return;
-  _selectedBtDate = dateStr;
-
-  document.querySelectorAll("tr.bt-row").forEach(tr => {
-    tr.classList.toggle("selected", tr.dataset.date === dateStr);
-  });
-
-  $("btSelectedBox").classList.remove("hidden");
-  $("btSelTitle").textContent = `Backtest Chart — ${dayObj.date}`;
-  $("btSelMeta").textContent = `Strike ${dayObj.strike_used || "--"} | Expiry ${dayObj.expiry_label || "--"} | Ref ${Number(dayObj.ref_used || 0).toFixed(2)} | PnL ₹${dayObj.pnl} | ${dayObj.exit_reason || ""}`;
-  drawCandlesOnCanvas("btChart", dayObj.candles || [], dayObj.signals || [], Number(dayObj.ref_used || 0), `No candles for ${dayObj.date}`);
-  renderBtTradeTable(dayObj.date);
-  $("btSelectedBox").scrollIntoView({ behavior: "smooth", block: "nearest" });
+  const d = _lastBtDaily.find(x => x.date === dateStr); if (!d) return;
+  _selectedBtDate = dateStr; $("btSelectedBox").classList.remove("hidden");
+  $("btSelTitle").textContent = `Backtest Chart — ${d.date}`;
+  $("btSelMeta").textContent = `Strike ${d.strike_used || "--"} | Ref ${Number(d.ref_used || 0).toFixed(2)} | PnL ₹${d.pnl}`;
+  drawCandlesOnCanvas("btChart", d.candles || [], d.signals || [], Number(d.ref_used || 0)); renderBtTradeTable(d.date);
 }
-
-function clearSelectedDate() {
-  _selectedBtDate = null;
-  $("btSelectedBox").classList.add("hidden");
-  document.querySelectorAll("tr.bt-row").forEach(tr => tr.classList.remove("selected"));
-  renderBtTradeTable(null);
-  renderActiveLiveTabChart();
-}
-
-function openSelectedInLiveTab() {
-  if (!_selectedBtDate) return;
-  const btns = document.querySelectorAll(".tab-btn");
-  showTab("live", btns[0]);
-}
-
+function clearSelectedDate() { _selectedBtDate = null; $("btSelectedBox").classList.add("hidden"); renderBtTradeTable(null); renderActiveLiveTabChart(); }
+function openSelectedInLiveTab() { if (_selectedBtDate) showTab("live", document.querySelectorAll(".tab-btn")[0]); }
 function renderBtTradeTable(filterDate) {
-  const tradeRows = [];
+  const rows = [];
   (_lastBtDaily || []).forEach(x => {
     if (filterDate && x.date !== filterDate) return;
-    (x.trade_details || []).forEach(t => {
-      tradeRows.push(
-        `<tr><td>${x.date}</td><td>${t.contract || t.strike || "--"}</td><td>${t.side || "--"}</td><td>${t.entry_time || "--"}</td><td>${t.entry_price ?? "--"}</td><td>${t.exit_time || "--"}</td><td>${t.exit_price ?? "--"}</td><td>${t.trail_sl ?? "--"}</td><td class="${pnlClass(t.pnl)}">₹${t.pnl ?? 0}</td><td>${t.reason || ""}</td></tr>`
-      );
-    });
+    (x.trade_details || []).forEach(t => rows.push(`<tr><td>${x.date}</td><td>${t.contract || t.strike || "--"}</td><td>${t.side || "--"}</td><td>${fmtHms(t.entry_time)}</td><td>${t.entry_price ?? "--"}</td><td>${fmtHms(t.exit_time)}</td><td>${t.exit_price ?? "--"}</td><td>${t.trail_sl ?? "--"}</td><td class="${pnlClass(t.pnl)}">₹${t.pnl ?? 0}</td><td>${t.reason || ""}</td></tr>`));
   });
-  $("btTradeTitle").textContent = filterDate
-    ? `Backtest Trade Details — ${filterDate}`
-    : "Backtest Trade Details (Entry / Exit / Strike)";
   $("btnShowAllTrades").classList.toggle("hidden", !filterDate);
-  $("btTradeBody").innerHTML = tradeRows.length
-    ? tradeRows.join("")
-    : `<tr><td colspan="10">${filterDate ? `No trades on ${filterDate}.` : "No trades executed in selected range."}</td></tr>`;
+  $("btTradeBody").innerHTML = rows.length ? rows.join("") : `<tr><td colspan="10">No trades.</td></tr>`;
 }
-
 async function loadStatus(forceHydrate = false) {
   try {
-    const r = await fetchTimeout("/api/status", {}, 8000);
-    const d = await r.json();
-    const c = d.config || {}, s = d.state || {};
-    $("bMode").textContent = c.mode || "PAPER";
-    $("bMkt").textContent = s.market_status || "--";
-    $("bRun").textContent = s.running ? "RUNNING" : (s.armed ? "ARMED" : (s.stopped_for_day ? "STOPPED" : "IDLE"));
-    $("bTok").textContent = "TOKEN: " + (s.token_status || "UNVERIFIED");
-    $("bTok").className = "badge " + (s.token_status === "VALID" ? "b-green" : "b-red");
-    $("kPnl").textContent = "₹" + Number(s.total_pnl || 0).toFixed(2);
-    applyPnlColor($("kPnl"), s.total_pnl);
+    const r = await fetchTimeout("/api/status", {}, 8000), d = await r.json(), c = d.config || {}, s = d.state || {};
+    $("bMode").textContent = c.mode || "PAPER"; $("bMkt").textContent = s.market_status || "--";
+    $("bRun").textContent = s.running ? "RUNNING" : (s.armed ? "ARMED" : (s.stop_reason === "UPSTOX_403_BLOCKED" ? "403 PAUSED" : (s.stopped_for_day ? "STOPPED" : "IDLE")));
+    $("bTok").textContent = "TOKEN: " + (s.token_status || "UNVERIFIED"); $("bTok").className = "badge " + (s.token_status === "VALID" ? "b-green" : "b-red");
+    $("kPnl").textContent = "₹" + Number(s.total_pnl || 0).toFixed(2); applyPnlColor($("kPnl"), s.total_pnl);
     $("kPnlSub").textContent = `Realized ₹${Number(s.realized_pnl || 0).toFixed(2)} | Unrealized ₹${Number(s.unrealized_pnl || 0).toFixed(2)}`;
     $("kPos").textContent = s.position ? s.active_contract : "FLAT";
     $("kPosSub").textContent = `${s.position || "--"} | Entry ${Number(s.entry_price || 0).toFixed(2)} | LTP ${Number(s.current_option_ltp || 0).toFixed(2)}`;
     $("kSpot").textContent = s.index_ltp > 0 ? Number(s.index_ltp).toFixed(2) : "--";
     $("kSpotSub").textContent = `Ref ${Number(c.ref_line || 0).toFixed(2)} | Strike ${s.fixed_strike || 0}`;
-    $("kFlips").textContent = s.flips_today || 0;
-    $("kFlipsSub").textContent = `Expiry: ${c.active_expiry || s.active_expiry || "--"}`;
-    $("kMargin").textContent = "₹" + Number(s.broker_margin || 0).toFixed(2);
-    $("kUser").textContent = `User: ${s.token_user || "--"}`;
+    $("kFlips").textContent = s.flips_today || 0; $("kFlipsSub").textContent = `Expiry: ${c.active_expiry || s.active_expiry || "--"}`;
+    $("kMargin").textContent = "₹" + Number(s.broker_margin || 0).toFixed(2); $("kUser").textContent = `User: ${s.token_user || "--"}`;
     $("keyInfo").textContent = `CE: ${c.ce_instrument_key || "--"} | PE: ${c.pe_instrument_key || "--"} | Expiry: ${c.active_expiry || "--"}`;
-
-    _liveChartCache = {
-      candles: s.chart_candles || [],
-      signals: s.chart_signals || [],
-      refPrice: Number(c.ref_line || 0),
-      basis: s.key_basis_note || `${(s.chart_candles || []).length} candles`,
-    };
-    if (!$("tab-live").classList.contains("hidden")) {
-      renderActiveLiveTabChart();
-    }
-
+    _liveChartCache = { candles: s.chart_candles || [], signals: s.chart_signals || [], refPrice: Number(c.ref_line || 0), basis: s.key_basis_note || "" };
+    if (!$("tab-live").classList.contains("hidden")) renderActiveLiveTabChart();
     $("logBox").innerHTML = (s.logs || []).map(l => `<div>${l}</div>`).join("");
     $("todayTradesBody").innerHTML = (s.today_trades || []).map(t => `<tr><td>${t.time}</td><td>${t.action}</td><td>${t.strike}</td><td>${t.entry_price ?? "--"}</td><td>${t.exit_price ?? "--"}</td><td class="${pnlClass(t.pnl)}">${t.pnl ?? "--"}</td><td>${t.note || ""}</td></tr>`).join("");
-    const formEmpty = (Number($("fPrevClose").value || 0) === 0 && Number(c.prev_close || 0) > 0) ||
-                      (Number($("fRefLine").value || 0) === 0 && Number(c.ref_line || 0) > 0);
-    if (!_hydrated || forceHydrate || formEmpty) {
-      hydrateForm(c);
-      _hydrated = true;
-    }
+    if (!_hydrated || forceHydrate) { hydrateForm(c); _hydrated = true; }
   } catch (e) {}
 }
-
 async function verifyToken() {
-  const btn = $("btnVerify");
-  btn.disabled = true; btn.textContent = "VERIFYING...";
-  setMsg("Verifying Upstox token...");
-  try {
-    const r = await fetchTimeout("/api/verify-token", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        upstox_api_key: $("fApiKey").value.trim(),
-        upstox_api_secret: $("fApiSecret").value.trim(),
-        upstox_access_token: $("fToken").value.trim(),
-        upstox_redirect_uri: $("fRedirect").value.trim()
-      })
-    }, 10000);
-    const d = await r.json();
-    setMsg(d.message || d.status || "Done");
-    loadStatus(false);
-  } catch (e) {
-    setMsg("Verify failed / timeout: " + e.message);
-  } finally {
-    btn.disabled = false; btn.textContent = "VERIFY TOKEN";
-  }
+  const r = await fetchTimeout("/api/verify-token", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upstox_api_key: $("fApiKey").value.trim(), upstox_api_secret: $("fApiSecret").value.trim(), upstox_access_token: $("fToken").value.trim(), upstox_redirect_uri: $("fRedirect").value.trim() }) }, 10000);
+  const d = await r.json(); setMsg(d.message || d.status || "Done"); loadStatus(false);
 }
-
 async function saveSettings() {
-  const btn = $("btnSave");
-  btn.disabled = true; btn.textContent = "SAVING...";
-  setMsg("Saving settings...");
-  try {
-    const payload = {
-      upstox_api_key: $("fApiKey").value.trim(),
-      upstox_api_secret: $("fApiSecret").value.trim(),
-      upstox_redirect_uri: $("fRedirect").value.trim(),
-      upstox_access_token: $("fToken").value.trim(),
-      mode: $("fMode").value,
-      index: $("fIndex").value,
-      timeframe_min: Number($("fTf").value || 5),
-      lots: Number($("fLots").value || 1),
-      prev_close: Number($("fPrevClose").value || 0),
-      ref_line: Number($("fRefLine").value || 0),
-      manual_locked: $("fManualLock").value === "1",
-      flip_buffer_pts: Number($("fBuf").value || 0),
-      max_flips_per_day: Number($("fMaxFlips").value || 0),
-      target_profit: Number($("fTgt").value || 0),
-      max_loss: Number($("fMaxLoss").value || 0),
-      init_sl_pts: Number($("fInitSl").value || 0),
-      trail_step_pts: Number($("fTrailStep").value || 0),
-      trail_active_after: Number($("fTrailAfter").value || 0),
-      trail_profit_step: Number($("fTrailProfitStep").value || 0),
-      arm_time: $("fArmTime").value.trim() || "05:00",
-      open_time: $("fOpenTime").value.trim() || "09:15",
-      close_time: $("fCloseTime").value.trim() || "15:25",
-    };
-    const r = await fetchTimeout("/api/config", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload)
-    }, 8000);
-    const d = await r.json();
-    setMsg(d.status === "ok" ? "Settings saved successfully!" : "Save error");
-    loadStatus(false);
-  } catch (e) {
-    setMsg("Save failed / timeout: " + e.message);
-  } finally {
-    btn.disabled = false; btn.textContent = "SAVE SETTINGS";
-  }
+  const r = await fetchTimeout("/api/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+    upstox_api_key: $("fApiKey").value.trim(), upstox_api_secret: $("fApiSecret").value.trim(), upstox_redirect_uri: $("fRedirect").value.trim(), upstox_access_token: $("fToken").value.trim(),
+    mode: $("fMode").value, index: $("fIndex").value, timeframe_min: Number($("fTf").value || 5), lots: Number($("fLots").value || 1),
+    prev_close: Number($("fPrevClose").value || 0), ref_line: Number($("fRefLine").value || 0), manual_locked: $("fManualLock").value === "1",
+    flip_buffer_pts: Number($("fBuf").value || 0), max_flips_per_day: Number($("fMaxFlips").value || 0), target_profit: Number($("fTgt").value || 0),
+    max_loss: Number($("fMaxLoss").value || 0), init_sl_pts: Number($("fInitSl").value || 0), trail_step_pts: Number($("fTrailStep").value || 0),
+    trail_active_after: Number($("fTrailAfter").value || 0), trail_profit_step: Number($("fTrailProfitStep").value || 0),
+    arm_time: $("fArmTime").value.trim(), open_time: $("fOpenTime").value.trim(), close_time: $("fCloseTime").value.trim()
+  }) }, 8000);
+  const d = await r.json(); setMsg(d.status === "ok" ? "Settings saved!" : "Save error"); loadStatus(false);
 }
-
-async function getAuthUrl() {
-  const r = await fetchTimeout("/api/upstox/auth-url", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ upstox_api_key: $("fApiKey").value.trim(), upstox_redirect_uri: $("fRedirect").value.trim() })
-  }, 8000);
-  const d = await r.json();
-  if (d.ok && d.auth_url) window.open(d.auth_url, "_blank");
-  else setMsg(d.error || "Auth URL error");
-}
-
-async function exchangeCode() {
-  const r = await fetchTimeout("/api/upstox/exchange-code", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code: $("fCode").value.trim(), upstox_api_key: $("fApiKey").value.trim(), upstox_api_secret: $("fApiSecret").value.trim(), upstox_redirect_uri: $("fRedirect").value.trim() })
-  }, 10000);
-  const d = await r.json();
-  if (d.ok) { $("fToken").value = d.access_token; setMsg(d.message || "Token exchanged!"); loadStatus(false); }
-  else setMsg(d.error || "Exchange failed");
-}
-
-async function resolveKeys() {
-  const r = await fetchTimeout("/api/resolve-keys", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ index: $("fIndex").value, prev_close: Number($("fPrevClose").value || 0) })
-  }, 15000);
-  const d = await r.json();
-  setMsg(d.ok ? `Resolved ${d.expiry} (Lot ${d.lot_size})` : (d.error || "Resolve failed"));
-  loadStatus(false);
-}
-
-async function ctrl(cmd) {
-  const r = await fetchTimeout("/api/control/" + cmd, { method: "POST" }, 8000);
-  const d = await r.json();
-  setMsg("Command: " + cmd + " -> " + (d.status || "ok"));
-  loadStatus(false);
-}
-
+async function getAuthUrl() { const r = await fetchTimeout("/api/upstox/auth-url", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upstox_api_key: $("fApiKey").value.trim(), upstox_redirect_uri: $("fRedirect").value.trim() }) }, 8000); const d = await r.json(); if (d.ok && d.auth_url) window.open(d.auth_url, "_blank"); }
+async function exchangeCode() { const r = await fetchTimeout("/api/upstox/exchange-code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code: $("fCode").value.trim(), upstox_api_key: $("fApiKey").value.trim(), upstox_api_secret: $("fApiSecret").value.trim(), upstox_redirect_uri: $("fRedirect").value.trim() }) }, 10000); const d = await r.json(); if (d.ok) { $("fToken").value = d.access_token; loadStatus(false); } }
+async function resolveKeys() { const r = await fetchTimeout("/api/resolve-keys", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ index: $("fIndex").value, prev_close: Number($("fPrevClose").value || 0) }) }, 15000); const d = await r.json(); setMsg(d.ok ? `Resolved ${d.expiry}` : (d.error || "Failed")); loadStatus(false); }
+async function ctrl(cmd) { const r = await fetchTimeout("/api/control/" + cmd, { method: "POST" }, 8000); const d = await r.json(); setMsg("Command: " + cmd + " -> " + (d.status || "ok")); loadStatus(false); }
 async function runBacktest() {
-  const btn = $("btnBt"); btn.disabled = true; btn.textContent = "RUNNING...";
-  $("btSummary").textContent = "Running backtest...";
-  _selectedBtDate = null;
-  $("btSelectedBox").classList.add("hidden");
-  try {
-    const r = await fetchTimeout("/api/backtest", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ days: Number($("btDays").value || 20), deduct_charges: $("btCharges").checked })
-    }, 60000);
-    const d = await r.json();
-    if (!d.ok) { $("btSummary").textContent = d.error || "Backtest error"; return; }
-
-    _lastBtDaily = d.daily || [];
-
-    $("btKpis").classList.remove("hidden");
-    $("btPnl").textContent = `₹${d.overall_pnl}`;
-    $("btPnl").className = "v " + pnlClass(d.overall_pnl);
-    $("btTrades").textContent = d.total_trades || 0;
-    $("btWL").textContent = `${d.win_days || 0} / ${d.loss_days || 0}`;
-    $("btSharpe").textContent = d.sharpe_ratio ?? 0;
-    $("btExp").textContent = `₹${d.expectancy ?? 0}`;
-    $("btMax").textContent = `₹${d.max_profit ?? 0} / ₹${d.max_loss_metric ?? 0}`;
-    $("btSummary").textContent = `Done (${d.data_source || "UPSTOX"}) | Overall PnL: ₹${d.overall_pnl} | Trades: ${d.total_trades} | Click any date row below for chart.`;
-
-    $("btMonthlyBody").innerHTML = (d.monthly || []).map(m =>
-      `<tr><td>${m.month}</td><td class="${pnlClass(m.pnl)}">₹${m.pnl}</td><td class="${pnlClass(m.cum_pnl)}">₹${m.cum_pnl}</td><td>${m.win_days}</td><td>${m.loss_days}</td><td>${m.trades}</td></tr>`
-    ).join("");
-
-    $("btBody").innerHTML = _lastBtDaily.map(x =>
-      `<tr class="bt-row" data-date="${x.date}" onclick="selectBacktestDate('${x.date}')"><td>${x.date}</td><td>${x.strike_used || "--"}</td><td>${x.expiry_label || x.expiry_used || "--"}</td><td>${x.ref_used}</td><td>${x.trades}</td><td class="${pnlClass(x.pnl)}">₹${x.pnl}</td><td class="${pnlClass(x.cum_pnl)}">₹${x.cum_pnl}</td><td>${x.exit_reason}</td></tr>`
-    ).join("");
-
-    renderBtTradeTable(null);
-  } catch (e) {
-    $("btSummary").textContent = "Backtest error: " + e.message;
-  } finally {
-    btn.disabled = false; btn.textContent = "RUN BACKTEST";
-  }
+  const r = await fetchTimeout("/api/backtest", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ days: Number($("btDays").value || 20), deduct_charges: $("btCharges").checked }) }, 60000);
+  const d = await r.json(); if (!d.ok) { $("btSummary").textContent = d.error || "Error"; return; }
+  _lastBtDaily = d.daily || []; $("btKpis").classList.remove("hidden");
+  $("btPnl").textContent = `₹${d.overall_pnl}`; $("btTrades").textContent = d.total_trades || 0; $("btWL").textContent = `${d.win_days || 0} / ${d.loss_days || 0}`;
+  $("btSharpe").textContent = d.sharpe_ratio ?? 0; $("btExp").textContent = `₹${d.expectancy ?? 0}`; $("btMax").textContent = `₹${d.max_profit ?? 0} / ₹${d.max_loss_metric ?? 0}`;
+  $("btMonthlyBody").innerHTML = (d.monthly || []).map(m => `<tr><td>${m.month}</td><td class="${pnlClass(m.pnl)}">₹${m.pnl}</td><td class="${pnlClass(m.cum_pnl)}">₹${m.cum_pnl}</td><td>${m.win_days}</td><td>${m.loss_days}</td><td>${m.trades}</td></tr>`).join("");
+  $("btBody").innerHTML = _lastBtDaily.map(x => `<tr class="bt-row" onclick="selectBacktestDate('${x.date}')"><td>${x.date}</td><td>${x.strike_used || "--"}</td><td>${x.expiry_label || "--"}</td><td>${x.ref_used}</td><td>${x.trades}</td><td class="${pnlClass(x.pnl)}">₹${x.pnl}</td><td class="${pnlClass(x.cum_pnl)}">₹${x.cum_pnl}</td><td>${x.exit_reason}</td></tr>`).join("");
+  renderBtTradeTable(null);
 }
-
 async function loadJournal() {
-  const r = await fetchTimeout("/api/paper-report?mode=" + $("jMode").value, {}, 10000);
-  const d = await r.json();
+  const r = await fetchTimeout("/api/paper-report?mode=" + $("jMode").value, {}, 10000); const d = await r.json();
   $("jSummary").textContent = `Total PnL: ₹${d.total_pnl || 0} | Trades: ${(d.trades || []).length}`;
   $("jBody").innerHTML = (d.trades || []).map(t => `<tr><td>${t.session_date}</td><td>${(t.logged_at || "").slice(-8)}</td><td>${t.action}</td><td>${t.contract}</td><td>${t.entry_price ?? "--"}</td><td>${t.exit_price ?? "--"}</td><td class="${pnlClass(t.pnl)}">${t.pnl ?? "--"}</td><td>${t.note || ""}</td></tr>`).join("");
 }
-
 loadStatus(true);
 setInterval(() => loadStatus(false), 5000);
-
-function applyPnlColor(el, val){
-  if(!el) return;
-  const n = Number(val || 0);
-  el.classList.remove('pos-g','pos-r');
-  if(n > 0){ el.classList.add('pos-g'); el.style.color = '#16a34a'; }
-  else if(n < 0){ el.classList.add('pos-r'); el.style.color = '#dc2626'; }
-  else { el.style.color = ''; }
-}
 </script>
 </body>
 </html>
