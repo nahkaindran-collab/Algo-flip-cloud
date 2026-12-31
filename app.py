@@ -590,9 +590,27 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
             add_log(f"LIVE {transaction_type} {side_side} qty={qty} oid={oid}")
             threading.Thread(target=fetch_broker_margin, args=(tok, True), daemon=True).start()
             return True, oid
+                    err_code = ""
+        errs = body.get("errors")
+        if isinstance(errs, list) and errs:
+            err_code = str((errs[0] or {}).get("errorCode") or (errs[0] or {}).get("error_code") or "").strip()
         err_msg = body.get("message") or f"HTTP {resp.status_code}"
-        record_today_event("ORDER_FAILED", side_side, None, None, None, f"{transaction_type} {err_msg}")
-        return False, err_msg
+        detail = f"{transaction_type} HTTP {resp.status_code}" + (f" [{err_code}]" if err_code else "") + f" {err_msg}"
+        if resp.status_code == 403:
+            with _state_lock:
+                st["pending_side"] = None
+                st["pending_bar_id"] = ""
+                st["running"] = False
+                st["armed"] = False
+                st["stopped_for_day"] = True
+                st["stop_reason"] = "UPSTOX_403_BLOCKED"
+            add_log(f"Circuit breaker tripped: {detail} (bot paused to prevent retry loop)")
+            persist_daily_session(save_snap=True)
+        recent = (st.get("today_trades") or [])[:1]
+        if not (recent and recent[0].get("action") == "ORDER_FAILED" and recent[0].get("note") == detail):
+            record_today_event("ORDER_FAILED", side_side, None, None, None, detail)
+        return False, detail
+
     except Exception as e:
         record_today_event("ORDER_FAILED", side_side, None, None, None, f"{transaction_type} {e}")
         return False, str(e)
