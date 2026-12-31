@@ -597,7 +597,7 @@ def place_upstox_order(side_side, transaction_type, qty, idempotency_key=""):
         err_msg = body.get("message") or f"HTTP {resp.status_code}"
         detail = f"{transaction_type} HTTP {resp.status_code}" + (f" [{err_code}]" if err_code else "") + f" {err_msg}"
         if resp.status_code == 403:
-        with _state_lock:
+           with _state_lock:
                 st["pending_side"] = None
                 st["pending_bar_id"] = ""
                 st["running"] = False
